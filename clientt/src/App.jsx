@@ -8,6 +8,10 @@ import Login from './pages/Login.jsx';
 import StudentDashboard from './pages/StudentDashboard.jsx';
 import TeacherDashboard from './pages/TeacherDashboard.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
+import AdminMovies from './pages/admin/Movies.jsx';
+import AdminShows from './pages/admin/Shows.jsx';
+import SeatBookingPage from './pages/SeatBookingPage.jsx';
+import AdminSeats from './pages/admin/Seats.jsx';
 
 export default function App() {
   return (
@@ -40,6 +44,50 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        <Route
+  path="/admin/movies"
+  element={
+    <ProtectedRoute roles={['ADMIN']}>
+      <AdminMovies />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/admin/shows"
+  element={
+    <ProtectedRoute roles={['ADMIN']}>
+      <AdminShows />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/student/show/:showId"
+  element={
+    <ProtectedRoute roles={['STUDENT']}>
+      <SeatBookingPage />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/teacher/show/:showId"
+  element={
+    <ProtectedRoute roles={['TEACHER']}>
+      <SeatBookingPage />
+    </ProtectedRoute>
+  }
+/>
+
+// add:
+<Route
+  path="/admin/seats"
+  element={
+    <ProtectedRoute roles={['ADMIN']}>
+      <AdminSeats />
+    </ProtectedRoute>
+  }
+/>
+
+        
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

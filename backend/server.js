@@ -7,6 +7,10 @@ import dotenv from 'dotenv';
 import { sanitizeMongo } from './middleware/sanitize.js';
 import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
+import movieRoutes from './routes/movieRoutes.js';
+import showRoutes from './routes/showRoutes.js';
+import seatRoutes from './routes/seatRoutes.js';
+
 
 
 dotenv.config();
@@ -39,8 +43,9 @@ app.get('/api/health', (_req, res) => {
 
 // ---- routes (added phase by phase) -----------------------------------
 app.use('/api/auth', authRoutes);
-// app.use('/api/movies', movieRoutes);
-// app.use('/api/shows', showRoutes);
+app.use('/api/movies', movieRoutes);
+app.use('/api/shows/:showId/seats', seatRoutes); 
+app.use('/api/shows', showRoutes); 
 // app.use('/api/bookings', bookingRoutes);
 // app.use('/api/notifications', notificationRoutes);
 
