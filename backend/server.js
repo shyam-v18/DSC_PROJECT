@@ -10,6 +10,7 @@ import authRoutes from './routes/authRoutes.js';
 import movieRoutes from './routes/movieRoutes.js';
 import showRoutes from './routes/showRoutes.js';
 import seatRoutes from './routes/seatRoutes.js';
+import bookingRoutes from './routes/bookingRoutes.js';
 
 
 
@@ -46,7 +47,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/movies', movieRoutes);
 app.use('/api/shows/:showId/seats', seatRoutes); 
 app.use('/api/shows', showRoutes); 
-// app.use('/api/bookings', bookingRoutes);
+app.use('/api/bookings', bookingRoutes);
 // app.use('/api/notifications', notificationRoutes);
 
 // ---- 404 + central error handler -------------------------------------

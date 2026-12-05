@@ -1,12 +1,16 @@
 
 import Show from '../models/Show.js';
 import Movie from '../models/Movie.js';
+import Booking from '../models/Booking.js';
+
 import { isEligible, eligibilityQuery } from '../utils/eligibility.js';
 import { ALLOWED_BRANCHES } from '../utils/emailParser.js';
+
 import {
   ensureSeatsForShow,
   deleteSeatsForShow,
 } from '../services/seatService.js';
+
 import { normaliseSeatConfig } from '../utils/defaultSeatLayout.js';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -291,7 +295,17 @@ export const deleteShow = async (req, res) => {
     });
   }
 
-  // Phase 6 will also check for active bookings here.
+  // Prevent deletion when active bookings exist
+  const activeBookings = await Booking.countDocuments({
+    showId: show._id,
+    status: 'CONFIRMED',
+  });
+
+  if (activeBookings > 0) {
+    return res.status(400).json({
+      message: `Cannot delete: ${activeBookings} active booking(s) exist. Cancel them first.`,
+    });
+  }
 
   // Delete all associated seats first
   await deleteSeatsForShow(show._id);

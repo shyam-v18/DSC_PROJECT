@@ -1,6 +1,7 @@
-// clientt/src/pages/StudentDashboard.jsx
+
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
+
 import { useAuth } from '../hooks/useAuth.js';
 import { showService } from '../services/showService.js';
 import ShowCard from '../components/ShowCard.jsx';
@@ -8,6 +9,7 @@ import ShowCard from '../components/ShowCard.jsx';
 export default function StudentDashboard() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
   const [shows, setShows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -18,7 +20,9 @@ export default function StudentDashboard() {
         const { shows } = await showService.listMine();
         setShows(shows);
       } catch (err) {
-        setError(err.response?.data?.message || 'Failed to load shows');
+        setError(
+          err.response?.data?.message || 'Failed to load shows'
+        );
       } finally {
         setLoading(false);
       }
@@ -32,22 +36,35 @@ export default function StudentDashboard() {
           <h1 className="font-display text-2xl text-gold tracking-wider">
             COLLEGE MOVIE HALL
           </h1>
+
           <p className="text-neutral-500 text-xs">
             {user?.name} · {user?.branch} · {user?.gender}
           </p>
         </div>
-        <button
-          onClick={logout}
-          className="text-sm text-neutral-400 hover:text-gold"
-        >
-          Logout
-        </button>
+
+        {/* Header Navigation */}
+        <div className="flex items-center gap-4">
+          <Link
+            to="/student/history"
+            className="text-sm text-neutral-400 hover:text-gold"
+          >
+            My Bookings
+          </Link>
+
+          <button
+            onClick={logout}
+            className="text-sm text-neutral-400 hover:text-gold"
+          >
+            Logout
+          </button>
+        </div>
       </header>
 
       <main className="px-6 md:px-10 py-8 max-w-5xl mx-auto">
         <h2 className="font-display text-3xl text-white mb-1">
           ELIGIBLE SHOWS
         </h2>
+
         <p className="text-neutral-500 text-sm mb-6">
           Only published shows matching your branch and gender appear here.
         </p>

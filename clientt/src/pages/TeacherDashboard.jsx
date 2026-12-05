@@ -36,12 +36,20 @@ export default function TeacherDashboard() {
             {user?.name} · Teacher
           </p>
         </div>
-        <button
-          onClick={logout}
-          className="text-sm text-neutral-400 hover:text-gold"
-        >
-          Logout
-        </button>
+        <div className="flex items-center gap-4">
+  <Link
+    to="/teacher/history"
+    className="text-sm text-neutral-400 hover:text-gold"
+  >
+    My Bookings
+  </Link>
+  <button
+    onClick={logout}
+    className="text-sm text-neutral-400 hover:text-gold"
+  >
+    Logout
+  </button>
+</div>
       </header>
 
       <main className="px-6 md:px-10 py-8 max-w-5xl mx-auto">

@@ -19,7 +19,7 @@ const showSeatSchema = new mongoose.Schema(
     },
     // Filled in Phase 6 when a Booking is created — null for blocked/reserved seats
     bookedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', default: null },
+    bookingId: { type: String, default: null, index: true },
   },
   { timestamps: true }
 );

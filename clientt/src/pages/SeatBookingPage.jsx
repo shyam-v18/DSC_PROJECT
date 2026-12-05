@@ -6,6 +6,8 @@ import { showService } from '../services/showService.js';
 import { seatService } from '../services/seatService.js';
 import SeatGrid from '../components/SeatGrid.jsx';
 import { formatDate } from '../utils/showDate.js';
+import { bookingService } from '../services/bookingService.js';
+// useNavigate and useAuth are already imported
 
 export default function SeatBookingPage() {
   const { showId } = useParams();
@@ -14,9 +16,13 @@ export default function SeatBookingPage() {
 
   const [show, setShow] = useState(null);
   const [seatData, setSeatData] = useState(null);
-  const [selectedSeatIds, setSelectedSeatIds] = useState([]);
+  const [selectedSeatId, setSelectedSeatId] = useState(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [booking, setBooking] = useState(false);
+const [bookingError, setBookingError] = useState('');
 
   const backTo =
     user?.role === 'TEACHER' ? '/teacher/dashboard' : '/student/dashboard';
@@ -39,20 +45,46 @@ export default function SeatBookingPage() {
   }, [showId]);
 
   const toggleSeat = (seat) => {
-    if (seat.state !== 'AVAILABLE') return;
-    setSelectedSeatIds((prev) =>
-      prev.includes(seat.id)
-        ? prev.filter((id) => id !== seat.id)
-        : prev.length >= 6
-        ? prev
-        : [...prev, seat.id]
-    );
-  };
+  if (seat.state !== 'AVAILABLE') return;
+  setSelectedSeatId((prev) => (prev === seat.id ? null : seat.id));
+};
 
-  const selectedSeatNumbers = (seatData?.seats || [])
-    .filter((s) => selectedSeatIds.includes(s.id))
-    .map((s) => s.seatNumber)
-    .sort();
+const confirmBooking = async () => {
+  if (!selectedSeat) return;
+  setBooking(true);
+  setBookingError('');
+  try {
+    const { booking: created } = await bookingService.create(
+      showId,
+      selectedSeat.id
+    );
+    const ticketPath =
+      user?.role === 'TEACHER'
+        ? `/teacher/ticket/${created.id}`
+        : `/student/ticket/${created.id}`;
+    navigate(ticketPath, { replace: true });
+  } catch (err) {
+    const msg =
+      err.response?.data?.message ||
+      'Booking failed. Please try another seat.';
+    setBookingError(msg);
+    // Refresh seats so the UI reflects the current true state
+    try {
+      const fresh = await seatService.list(showId);
+      setSeatData(fresh);
+    } catch {
+      /* ignore refresh failure */
+    }
+    setSelectedSeatId(null);
+  } finally {
+    setBooking(false);
+  }
+};
+
+  const selectedSeat = (seatData?.seats || []).find(
+  (s) => s.id === selectedSeatId
+);
+const selectedSeatNumbers = selectedSeat ? [selectedSeat.seatNumber] : []
 
   if (loading) {
     return (
@@ -115,35 +147,29 @@ export default function SeatBookingPage() {
         />
 
         <div className="mt-10 p-5 rounded-xl bg-cinema-surface border border-cinema-border">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-neutral-400">
-                Selected seats
-              </p>
-              <p className="text-lg text-white mt-1">
-                {selectedSeatNumbers.length === 0
-                  ? 'None'
-                  : selectedSeatNumbers.join(', ')}
-              </p>
-            </div>
-            <button
-              disabled={selectedSeatNumbers.length === 0}
-              onClick={() =>
-                alert(
-                  'Booking API arrives in Phase 6. Your selection is ready: ' +
-                    selectedSeatNumbers.join(', ')
-                )
-              }
-              className="px-6 py-3 rounded-lg bg-gold text-black font-semibold hover:bg-gold-soft disabled:opacity-40 disabled:cursor-not-allowed transition"
-            >
-              Confirm Booking →
-            </button>
-          </div>
-          <p className="text-neutral-600 text-xs mt-3">
-            Phase 6 wires this button to <code>POST /api/bookings</code> with
-            atomic seat locking.
-          </p>
-        </div>
+  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <p className="text-xs uppercase tracking-wider text-neutral-400">
+        Selected seat
+      </p>
+      <p className="text-lg text-white mt-1">
+        {selectedSeat ? selectedSeat.seatNumber : 'None'}
+      </p>
+    </div>
+    <button
+      disabled={!selectedSeat || booking}
+      onClick={confirmBooking}
+      className="px-6 py-3 rounded-lg bg-gold text-black font-semibold hover:bg-gold-soft disabled:opacity-40 disabled:cursor-not-allowed transition"
+    >
+      {booking ? 'Booking…' : 'Confirm Booking →'}
+    </button>
+  </div>
+  {bookingError && (
+    <div className="mt-3 p-3 rounded bg-red-950/40 border border-red-900 text-red-300 text-sm">
+      {bookingError}
+    </div>
+  )}
+</div>
       </main>
     </div>
   );

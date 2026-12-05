@@ -12,6 +12,8 @@ import AdminMovies from './pages/admin/Movies.jsx';
 import AdminShows from './pages/admin/Shows.jsx';
 import SeatBookingPage from './pages/SeatBookingPage.jsx';
 import AdminSeats from './pages/admin/Seats.jsx';
+import Ticket from './pages/Ticket.jsx';
+import BookingHistory from './pages/BookingHistory.jsx';
 
 export default function App() {
   return (
@@ -20,6 +22,38 @@ export default function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
 
+        <Route
+  path="/student/ticket/:bookingId"
+  element={
+    <ProtectedRoute roles={['STUDENT']}>
+      <Ticket />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/student/history"
+  element={
+    <ProtectedRoute roles={['STUDENT']}>
+      <BookingHistory />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/teacher/ticket/:bookingId"
+  element={
+    <ProtectedRoute roles={['TEACHER']}>
+      <Ticket />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/teacher/history"
+  element={
+    <ProtectedRoute roles={['TEACHER']}>
+      <BookingHistory />
+    </ProtectedRoute>
+  }
+/>
         <Route
           path="/student/dashboard"
           element={
