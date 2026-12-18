@@ -34,40 +34,13 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
   background: var(--color-ink); padding: .7rem .9rem; margin-top: .35rem;
   &:focus { border-color: var(--color-marquee); }
 }
-
-/* ---------- Home page animations ---------- */
-@keyframes rise {
-  from { opacity: 0; transform: translateY(70%) rotate(6deg); }
+/* ---------- Home page ---------- */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(18px); }
   to   { opacity: 1; transform: none; }
 }
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(16px); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes drift {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50%      { transform: translate(50px, -40px) scale(1.2); }
-}
-@keyframes seat-in {
-  from { opacity: 0; transform: scale(0.3); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes seat-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(255 194 71 / 0.6); }
-  50%      { box-shadow: 0 0 14px 3px rgb(255 194 71 / 0.5); }
-}
-@keyframes beam {
-  0%, 100% { opacity: 0.35; }
-  50%      { opacity: 1; }
-}
-
-.letter  { display: inline-block; animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i) * 140ms); }
-.fade-up { animation: fade-up 0.8s ease both; animation-delay: var(--d, 600ms); }
-.blob    { animation: drift 12s ease-in-out infinite; }
-.seat-in { animation: seat-in 0.4s ease both; animation-delay: calc(var(--n) * 25ms + 700ms); }
-.seat-on { animation: seat-glow 2s ease-in-out infinite; }
-.beam    { animation: beam 3s ease-in-out infinite; }
+.rise { animation: rise-in 1s ease both; animation-delay: var(--d); }
 
 @media (prefers-reduced-motion: reduce) {
-  .letter, .fade-up, .blob, .seat-in, .seat-on, .beam { animation: none; }
+  .rise { animation: none; }
 }
