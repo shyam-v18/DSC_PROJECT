@@ -2,8 +2,15 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const Navbar = () => {
-  const { user, loading, logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  const dashboardPath =
+    user?.role === "admin"
+      ? "/admin/dashboard"
+      : user?.role === "teacher"
+      ? "/teacher/dashboard"
+      : "/student/dashboard";
 
   const handleLogout = () => {
     logout();
@@ -11,35 +18,53 @@ const Navbar = () => {
   };
 
   return (
-    <header className="sticky top-0 z-10 border-b border-line bg-ink/90 backdrop-blur">
-      <nav className="mx-auto flex h-18 max-w-6xl items-center justify-between px-5">
-                <Link to="/" className="font-display text-2xl font-extrabold">
-          DS<span className="text-marquee">C</span>
-        </Link>
+    <nav className="bg-slate-900 text-white shadow-lg">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+        <Link to="/" className="text-2xl font-bold">🎬 CineBook</Link>
 
-        {!loading && (
-          <div className="flex items-center gap-3 text-sm">
-            {user ? (
-              <>
-                <span className="grid size-9 place-items-center rounded-full bg-marquee font-semibold text-ink">
-                  {user.name?.[0]?.toUpperCase()}
-                </span>
-                <div className="hidden leading-tight sm:block">
-                  <p className="font-semibold">{user.name}</p>
-                  <p className="text-xs capitalize text-muted">{user.role}</p>
-                </div>
-                <button onClick={handleLogout} className="btn btn-ghost">Log out</button>
-              </>
-            ) : (
-              <>
-                <Link to="/login" className="btn btn-ghost">Log in</Link>
-                <Link to="/signup" className="btn btn-primary">Sign up</Link>
-              </>
-            )}
-          </div>
-        )}
-      </nav>
-    </header>
+        <div className="flex items-center gap-3">
+          <Link to="/" className="text-sm hover:text-sky-400 transition">Home</Link>
+
+          {!user ? (
+            <>
+              <Link
+                to="/login"
+                className="rounded-lg border border-sky-500 px-4 py-2 text-sm font-medium text-sky-400 hover:bg-sky-500 hover:text-white transition"
+              >
+                Login
+              </Link>
+              <Link
+                to="/signup"
+                className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600 transition"
+              >
+                Signup
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                to={dashboardPath}
+                className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 transition"
+              >
+                Dashboard
+              </Link>
+              <span className="hidden sm:inline text-sm text-slate-300">
+                Hi, {user.name}
+              </span>
+              <span className="rounded-full bg-sky-500/20 px-3 py-1 text-xs font-semibold capitalize text-sky-400">
+                {user.role}
+              </span>
+              <button
+                onClick={handleLogout}
+                className="rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 transition"
+              >
+                Logout
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </nav>
   );
 };
 

@@ -31,7 +31,7 @@ const Signup = () => {
       <Field label="Password" type="password" name="password" value={form.password} onChange={change} minLength={6} autoComplete="new-password" />
       <div className="grid grid-cols-2 gap-4">
         <Select label="Gender" name="gender" value={form.gender} onChange={change} options={["male", "female", "other"]} />
-        <Select label="Role" name="role" value={form.role} onChange={change} options={["student", "teacher"]} />
+        <Select label="Role" name="role" value={form.role} onChange={change} options={["student", "teacher","admin"]} />
       </div>
     </AuthForm>
   );

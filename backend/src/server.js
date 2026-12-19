@@ -3,6 +3,9 @@ import cors from "cors";
 import dotenv from "dotenv";
 import { connectDB } from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
+import dashboardRoutes from "./routes/dashboardRoutes.js";
+import movieRoutes from "./routes/movieRoutes.js";
+import showRoutes from "./routes/showRoutes.js";
 
 dotenv.config();
 
@@ -12,7 +15,11 @@ app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
 app.use(express.json());
 
 app.get("/", (req, res) => res.json({ message: "Movie Booking API running" }));
+
 app.use("/api/auth", authRoutes);
+app.use("/api", dashboardRoutes);
+app.use("/api/movies", movieRoutes);
+app.use("/api/shows", showRoutes);
 
 const PORT = process.env.PORT || 5000;
 

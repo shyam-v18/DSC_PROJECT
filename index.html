@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="claude:search" content="A 3D cinema seat picker. Hover and click one of nine parts of the auditorium to zoom in, then click a seat to see the screen from it. Select up to six seats. Similar to a movie ticket booking seat view.">
+<title>Cinema · 3D Seat Preview</title>
+<style>
+  :root{ --bg:#0d0708; --gold:#ffb300; --gold-dim:#c98a3a; --cream:#e8d0b8; --warm-dim:#b09478; --warm-mute:#8a7060; }
+  *{ box-sizing:border-box; }
+  html,body{
+    color-scheme:dark; margin:0; height:100%; overflow:hidden; background:var(--bg); color:#fff;
+    font-family:'Segoe UI', system-ui, Tahoma, sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  canvas{ display:block; touch-action:none; }
+
+  #vignette{
+    position:fixed; inset:0; pointer-events:none; z-index:5;
+    background:radial-gradient(ellipse at 50% 45%, transparent 36%, rgba(0,0,0,0.68) 100%);
+  }
+
+  #hud{ position:absolute; top:20px; left:24px; pointer-events:none; z-index:10; }
+  .brand{ font-size:13px; font-weight:700; letter-spacing:3.5px; color:var(--cream); text-transform:uppercase; }
+  .hint{ margin-top:7px; font-size:12px; letter-spacing:.4px; color:var(--warm-mute); line-height:1.6; }
+  .hint b{ color:var(--cream); font-weight:600; }
+  .hint .step{ display:inline-block; padding:1px 6px; border-radius:4px;
+    background:rgba(255,179,0,.12); color:var(--gold); font-size:11px; margin-right:4px; }
+
+  #loader{
+    position:fixed; inset:0; z-index:40;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(9,5,6,.94); backdrop-filter:blur(7px);
+    transition:opacity .55s ease, visibility .55s ease;
+  }
+  #loader.hidden{ opacity:0; visibility:hidden; }
+  .loader-box{ width:min(440px, 86vw); text-align:center; }
+  .loader-title{ font-size:14px; letter-spacing:3px; text-transform:uppercase; color:var(--cream); }
+  .loader-line{ margin-top:12px; font-size:12.5px; letter-spacing:1.2px; color:var(--warm-dim); }
+  .loader-bar{ margin-top:18px; height:4px; border-radius:99px; background:rgba(255,255,255,.08); overflow:hidden; }
+  #loaderFill{ height:100%; width:0%; border-radius:99px;
+    background:linear-gradient(90deg,#8e1010,#ffb300); transition:width .18s ease; }
+  .loader-sub{ margin-top:16px; font-size:11.5px; color:#7a5e48; letter-spacing:.4px; }
+
+  #tooltip{
+    position:fixed; left:0; top:0; transform:translate(-50%,-155%);
+    padding:6px 10px; border-radius:7px; white-space:nowrap;
+    background:rgba(22,12,10,.96); border:1px solid rgba(255,179,0,.28);
+    font-size:12px; font-weight:600; color:#ffeccd; pointer-events:none;
+    opacity:0; transition:opacity .12s ease; z-index:50;
+  }
+  #tooltip.show{ opacity:1; }
+  #tooltip .dot{ display:inline-block; width:7px; height:7px; border-radius:2px;
+    margin-right:7px; vertical-align:1px; background:#c62828; }
+  #tooltip.is-selected .dot{ background:var(--gold); }
+
+  #seatPanel{
+    position:absolute; top:20px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:18px;
+    padding:11px 16px; border-radius:12px;
+    background:rgba(22,12,14,.84); border:1px solid rgba(255,179,0,.2);
+    backdrop-filter:blur(10px); z-index:20;
+    transition:opacity .35s ease, transform .35s ease, visibility .35s;
+  }
+  #seatPanel.hidden{ opacity:0; visibility:hidden; transform:translateX(-50%) translateY(-14px); }
+  .sp-label{ font-size:10px; letter-spacing:2.5px; color:var(--warm-mute); }
+  .sp-seat{ font-size:19px; font-weight:700; letter-spacing:1px; color:var(--gold); }
+  .sp-note{ font-size:11.5px; color:var(--warm-dim); }
+  .btn{
+    font:inherit; font-size:12px; font-weight:600; letter-spacing:.4px;
+    color:var(--cream); background:rgba(255,179,0,.1);
+    border:1px solid rgba(255,179,0,.32); padding:8px 14px;
+    border-radius:8px; cursor:pointer; transition:background .18s, border-color .18s;
+  }
+  .btn:hover{ background:rgba(255,179,0,.24); border-color:rgba(255,179,0,.6); }
+
+  #bottomBar{
+    position:absolute; bottom:18px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:14px;
+    padding:10px 16px; border-radius:12px; white-space:nowrap;
+    background:rgba(22,12,14,.78); border:1px solid rgba(255,179,0,.16);
+    backdrop-filter:blur(10px); z-index:20;
+    font-size:12px; letter-spacing:1px; color:var(--warm-dim);
+  }
+  #statSel{ color:var(--gold); }
+  #statSel.warn{ color:#ff4757; }
+  .legend{ display:flex; gap:14px; margin-left:4px; padding-left:14px;
+    border-left:1px solid rgba(255,255,255,.09); }
+  .li{ display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--warm-dim); }
+  .sw{ width:11px; height:11px; border-radius:3px; display:inline-block; }
+  .sw.avail{ background:#c62828; }
+  .sw.sel{ background:var(--gold); }
+  .sw.part{ background:transparent; border:1.5px solid var(--gold); }
+
+  @media (max-width:640px){
+    .brand{ font-size:11px; letter-spacing:2.5px; }
+    .hint{ font-size:10.5px; }
+    #bottomBar{ gap:10px; font-size:10.5px; padding:8px 12px; }
+    .legend{ display:none; }
+    .sp-note{ display:none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="vignette"></div>
+
+<div id="hud">
+  <div class="brand">Cinema · 3D Seat Preview</div>
+  <div class="hint">
+    <span class="step">1</span> hover a part · <span class="step">2</span> click a part to zoom in · <span class="step">3</span> click a seat to view from it
+  </div>
+</div>
+
+<div id="loader">
+  <div class="loader-box">
+    <div class="loader-title">Building the auditorium</div>
+    <div class="loader-line" id="loaderLine">Layer 1 / 3 · Block 1 / 3</div>
+    <div class="loader-bar"><div id="loaderFill"></div></div>
+    <div class="loader-sub">9 parts total — each part is built and outlined one at a time</div>
+  </div>
+</div>
+
+<div id="tooltip"><span class="dot"></span><span class="txt"></span></div>
+
+<div id="seatPanel" class="hidden">
+  <div>
+    <div class="sp-label" id="spLabel">PART</div>
+    <div class="sp-seat" id="spSeat">—</div>
+  </div>
+  <div class="sp-note" id="spNote">Choose a seat below</div>
+  <button class="btn" id="backBtn">← Back</button>
+</div>
+
+<div id="bottomBar">
+  <div id="statTotal">TOTAL SEATS 0</div>
+  <div id="statSel">SELECTED 0 / 6</div>
+  <div class="legend">
+    <span class="li"><i class="sw avail"></i>Available</span>
+    <span class="li"><i class="sw sel"></i>Selected</span>
+    <span class="li"><i class="sw part"></i>Part</span>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* =========================================================
+   CONFIG
+   ========================================================= */
+const SEAT_W         = 0.54;
+const SEAT_GAP       = SEAT_W / 6;
+const BLOCK_GAP      = 0.55;
+const ROW_DEPTH      = 0.92;
+const TIER_RISE      = 1.00;
+const ROWS_PER_LAYER = 10;
+const MAX_SELECT     = 6;
+
+const SCREEN_Z      = -6.5;
+const SCREEN_W      = 19;
+const SCREEN_H      = 7.2;
+const SCREEN_BOTTOM = 1.15;
+const SCREEN_CENTER = new THREE.Vector3(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z);
+
+const OVERVIEW_POS    = new THREE.Vector3(0, 25, 42);
+const OVERVIEW_TARGET = new THREE.Vector3(0, 1.5, 10.5);
+
+const LAYER_NAMES = ['Stalls', 'Mezzanine', 'Balcony'];
+const BLOCK_NAMES = ['Left', 'Center', 'Right'];
+
+/* =========================================================
+   SEATING DATA  —  reversed so row A is at the top
+   ========================================================= */
+const ROW_DEFS = [
+  { id: 'A', sections: [31], parts: [10, 11, 10], stretch: false },
+  ...['B','C','D','E','F','G','H','I'].map(id => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  { id: 'J', sections: [10], parts: [0, 10, 0], wrapperShift: -22 },
+  ...['K','L','M','N','O','P','Q','R','S','T'].map(id => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  { id: 'U', sections: [7, 10, 7], parts: [7, 10, 7] },
+  ...['V','W','X','Y','Z'].map(id => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  ...['WW','XX','YY','ZZ'].map(id => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+].reverse();
+
+const PX       = SEAT_W / 24;
+const PITCH_PX = 28;
+const AISLES   = [24, 52];
+
+function buildRowLayouts() {
+  return ROW_DEFS.map((def, index) => {
+    const z      = index * ROW_DEPTH;
+    const baseY  = Math.floor(index / ROWS_PER_LAYER) * TIER_RISE;
+    const secW   = def.sections.map(n => n * PITCH_PX - 4);
+    const last   = def.sections.length - 1;
+    let totalPx  = secW.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < last; i++) totalPx += AISLES[Math.min(i, 1)];
+
+    const partOf = [];
+    def.parts.forEach((n, p) => { for (let k = 0; k < n; k++) partOf.push(p); });
+
+    let cursor  = -totalPx / 2 + (def.wrapperShift || 0);
+    let counter = 1;
+    const seats = [];
+
+    def.sections.forEach((n, si) => {
+      let off = 0;
+      if (def.stretch !== false) {
+        if (si === last) off = 8; else if (si === 0) off = -8;
+      }
+      for (let i = 0; i < n; i++) {
+        seats.push({
+          id: def.id + counter,
+          block: partOf[counter - 1],
+          x: (cursor + off + i * PITCH_PX + 12) * PX,
+        });
+        counter++;
+      }
+      cursor += secW[si] + (si < last ? AISLES[Math.min(si, 1)] : 0);
+    });
+
+    return { index, id: def.id, z, baseY, seats, width: totalPx * PX };
+  });
+}
+
+const ROWS        = buildRowLayouts();
+const TOTAL_SEATS = ROWS.reduce((n, r) => n + r.seats.length, 0);
+
+/* =========================================================
+   PARTS  — 3 layers × 3 blocks = 9 parts
+   ========================================================= */
+const parts = new Map();
+for (let L = 0; L < 3; L++) {
+  for (let B = 0; B < 3; B++) {
+    parts.set(`${L}-${B}`, {
+      key: `${L}-${B}`, layer: L, block: B,
+      seats: [], outline: null, hitPlane: null, bounds: null,
+    });
+  }
+}
+
+for (let L = 0; L < 3; L++) {
+  for (let B = 0; B < 3; B++) {
+    const part = parts.get(`${L}-${B}`);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+
+    ROWS.filter(r => Math.floor(r.index / ROWS_PER_LAYER) === L).forEach(row => {
+      row.seats.filter(s => s.block === B).forEach(s => {
+        minX = Math.min(minX, s.x - SEAT_W / 2);
+        maxX = Math.max(maxX, s.x + SEAT_W / 2);
+        minZ = Math.min(minZ, row.z - ROW_DEPTH / 2);
+        maxZ = Math.max(maxZ, row.z + ROW_DEPTH / 2);
+      });
+    });
+    part.bounds = { minX, maxX, minZ, maxZ };
+  }
+}
+
+function partName(key) {
+  const p = parts.get(key);
+  if (!p) return '—';
+  return LAYER_NAMES[p.layer] + ' · ' + BLOCK_NAMES[p.block];
+}
+
+/* =========================================================
+   RENDERER / SCENE / CAMERA / LIGHTS
+   ========================================================= */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+document.body.appendChild(renderer.domElement);
+
+/* ---- Soft studio environment for polished reflections (seats only) ---- */
+const seatEnv = (() => {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  pmrem.dispose();
+  return rt.texture;
+})();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0708);
+scene.fog = new THREE.Fog(0x0d0708, 95, 210);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 400);
+
+/* ---- Warm cinema lighting with cool screen accent ---- */
+scene.add(new THREE.HemisphereLight(0xffe8d6, 0x1a0a0c, 0.9));
+const keyLight = new THREE.DirectionalLight(0xffe4d1, 1.15);
+keyLight.position.set(-10, 26, 20);
+scene.add(keyLight);
+const screenGlow = new THREE.PointLight(0x8ec9ff, 280, 60, 2);
+screenGlow.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z + 1.5);
+scene.add(screenGlow);
+
+/* =========================================================
+   FLOOR + SCREEN + TIER PLATFORMS
+   ========================================================= */
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(140, 200),
+  new THREE.MeshStandardMaterial({ color: 0x0f0809, roughness: 1, metalness: 0 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, -0.05, 20);
+scene.add(floor);
+
+function makeScreenTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(256, 150, 30, 256, 128, 320);
+  g.addColorStop(0.00, '#ffffff');
+  g.addColorStop(0.35, '#d5ecff');
+  g.addColorStop(0.72, '#5f9fd8');
+  g.addColorStop(1.00, '#183a5e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.globalAlpha = 0.06;
+  ctx.fillStyle = '#000';
+  for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 512, 1);
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const screen = new THREE.Mesh(
+  new THREE.PlaneGeometry(SCREEN_W, SCREEN_H),
+  new THREE.MeshBasicMaterial({ map: makeScreenTexture() })
+);
+screen.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z);
+scene.add(screen);
+
+const frame = new THREE.Mesh(
+  new THREE.BoxGeometry(SCREEN_W + 0.7, SCREEN_H + 0.7, 0.35),
+  new THREE.MeshStandardMaterial({ color: 0x0d0808, roughness: 0.9 })
+);
+frame.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z - 0.22);
+scene.add(frame);
+
+function buildPlatforms() {
+  let maxW = 0;
+  ROWS.forEach(r => { maxW = Math.max(maxW, r.width); });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1a1012, roughness: 0.95, metalness: 0.04 });
+
+  for (let L = 0; L < 3; L++) {
+    const layerRows = ROWS.filter(r => Math.floor(r.index / ROWS_PER_LAYER) === L);
+    if (!layerRows.length) continue;
+    const z0 = layerRows[0].z - 0.62;
+    const z1 = layerRows[layerRows.length - 1].z + 0.68;
+    const topY = L * TIER_RISE;
+    const h    = Math.max(topY, 0.08);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(maxW + 2.4, h, z1 - z0), mat);
+    mesh.position.set(0, topY - h / 2, (z0 + z1) / 2);
+    scene.add(mesh);
+  }
+}
+buildPlatforms();
+
+/* =========================================================
+   PROFESSIONAL AUDITORIUM ENVIRONMENT
+   ========================================================= */
+
+/* ---- Side walls: burgundy panels, warm gold sconces, gold cove ---- */
+(function buildWalls() {
+  const WALL_X    = 13.5;
+  const WALL_Z0   = -8.5;
+  const WALL_Z1   = 30;
+  const WALL_Y0   = -0.5;
+  const WALL_Y1   = 12;
+  const WALL_H    = WALL_Y1 - WALL_Y0;
+  const WALL_D    = WALL_Z1 - WALL_Z0;
+  const WALL_MIDZ = (WALL_Z0 + WALL_Z1) / 2;
+  const WALL_MIDY = (WALL_Y0 + WALL_Y1) / 2;
+
+  const wallMat   = new THREE.MeshStandardMaterial({ color: 0x150c0e, roughness: 0.95, metalness: 0.05 });
+  const panelMat  = new THREE.MeshStandardMaterial({ color: 0x1f1416, roughness: 0.85, metalness: 0.12 });
+  const sconceMat = new THREE.MeshBasicMaterial({ color: 0xffd08a });
+  const coveMat   = new THREE.MeshBasicMaterial({ color: 0xc98a3a });
+
+  const RIB_COUNT   = 16;
+  const RIB_SPACING = WALL_D / RIB_COUNT;
+  const ribGeo    = new THREE.BoxGeometry(0.22, WALL_H * 0.82, 0.1);
+  const sconceGeo = new THREE.SphereGeometry(0.07, 12, 8);
+  const coveGeo   = new THREE.BoxGeometry(0.18, 0.06, WALL_D * 0.95);
+
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_H, WALL_D), wallMat);
+    wall.position.set(side * WALL_X, WALL_MIDY, WALL_MIDZ);
+    scene.add(wall);
+
+    for (let i = 0; i < RIB_COUNT; i++) {
+      const rib = new THREE.Mesh(ribGeo, panelMat);
+      rib.position.set(side * (WALL_X - 0.3), WALL_MIDY, WALL_Z0 + RIB_SPACING * (i + 0.5));
+      scene.add(rib);
+    }
+
+    for (let i = 0; i < 6; i++) {
+      const sconce = new THREE.Mesh(sconceGeo, sconceMat);
+      sconce.position.set(
+        side * (WALL_X - 0.42),
+        5.5,
+        WALL_Z0 + (WALL_D * (i + 0.5)) / 6
+      );
+      scene.add(sconce);
+    }
+
+    const cove = new THREE.Mesh(coveGeo, coveMat);
+    cove.position.set(side * (WALL_X - 0.3), WALL_Y1 - 0.8, WALL_MIDZ);
+    scene.add(cove);
+  }
+
+  const frontWall = new THREE.Mesh(
+    new THREE.BoxGeometry(WALL_X * 2 + 0.8, WALL_H, 0.4),
+    wallMat
+  );
+  frontWall.position.set(0, WALL_MIDY, WALL_Z0);
+  scene.add(frontWall);
+})();
+
+/* ---- Aisle floor lights (warm amber) ---- */
+(function buildAisleLights() {
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffc884 });
+  const stripGeo = new THREE.BoxGeometry(0.08, 0.02, 0.34);
+
+  ROWS.forEach(row => {
+    const blocks = {};
+    row.seats.forEach(s => {
+      if (!blocks[s.block]) blocks[s.block] = [];
+      blocks[s.block].push(s);
+    });
+    const keys = Object.keys(blocks).map(Number).sort((a, b) => a - b);
+    for (let i = 0; i < keys.length - 1; i++) {
+      const left  = blocks[keys[i]];
+      const right = blocks[keys[i + 1]];
+      const leftMax  = Math.max(...left.map(s => s.x));
+      const rightMin = Math.min(...right.map(s => s.x));
+      const aisleX = (leftMax + rightMin) / 2;
+      const strip = new THREE.Mesh(stripGeo, lightMat);
+      strip.position.set(aisleX, row.baseY + 0.03, row.z);
+      scene.add(strip);
+    }
+  });
+})();
+
+/* ---- Projector beam + housing ---- */
+(function buildProjectorBeam() {
+  const projectorPos = new THREE.Vector3(0, 8.5, 29.5);
+  const targetPos    = SCREEN_CENTER.clone();
+  const dirVec       = projectorPos.clone().sub(targetPos);
+  const beamLen      = dirVec.length();
+  const dir          = dirVec.normalize();
+
+  const beam = new THREE.Mesh(
+    new THREE.ConeGeometry(5.0, beamLen, 32, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x9fd0ff,
+      transparent: true,
+      opacity: 0.05,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  beam.position.copy(projectorPos.clone().add(targetPos).multiplyScalar(0.5));
+  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  scene.add(beam);
+
+  const housing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 0.4, 0.8),
+    new THREE.MeshStandardMaterial({ color: 0x0d0808, roughness: 0.9 })
+  );
+  housing.position.copy(projectorPos);
+  scene.add(housing);
+
+  const lens = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 12, 8),
+    new THREE.MeshBasicMaterial({ color: 0xbfe4ff })
+  );
+  lens.position.copy(projectorPos).add(dir.clone().multiplyScalar(-0.45));
+  scene.add(lens);
+})();
+
+/* ---- Drifting dust particles (warm) ---- */
+const dust = (function buildDust() {
+  const count = 320;
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(count * 3);
+  const speeds = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    positions[i * 3]     = (Math.random() - 0.5) * 26;
+    positions[i * 3 + 1] = Math.random() * 10.5;
+    positions[i * 3 + 2] = Math.random() * 38 - 8;
+    speeds[i] = 0.002 + Math.random() * 0.006;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color: 0xf0d0b0,
+    size: 0.045,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.userData.speeds = speeds;
+  scene.add(pts);
+  return pts;
+})();
+
+/* ---- Screen halo glow (cool accent) ---- */
+(function buildScreenHalo() {
+  const halo = new THREE.Mesh(
+    new THREE.PlaneGeometry(SCREEN_W * 1.45, SCREEN_H * 1.45),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ec9ff,
+      transparent: true,
+      opacity: 0.15,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  halo.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z - 0.35);
+  scene.add(halo);
+})();
+
+/* =========================================================
+   POLISHED SEAT GEOMETRY
+   Rounded, beveled pieces with smooth normals.
+   Fabric pieces are white (tinted by material color);
+   base + armrests are near-black (stay dark in any state).
+   ========================================================= */
+const seatGeo = (() => {
+  const FABRIC = new THREE.Color(1.0, 1.0, 1.0);
+  const DARK   = new THREE.Color(0.05, 0.05, 0.055);
+
+  const pieces = [];
+
+  function addPiece(geo, color) {
+    const count = geo.attributes.position.count;
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      arr[i * 3]     = color.r;
+      arr[i * 3 + 1] = color.g;
+      arr[i * 3 + 2] = color.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    pieces.push(geo);
+  }
+
+  // Cushion
+  const cushion = new RoundedBoxGeometry(0.50, 0.16, 0.50, 3, 0.075);
+  cushion.translate(0, 0.42, 0.02);
+  addPiece(cushion, FABRIC);
+
+  // Backrest (slightly reclined)
+  const back = new RoundedBoxGeometry(0.50, 0.52, 0.16, 3, 0.075);
+  back.rotateX(0.12);
+  back.translate(0, 0.74, 0.20);
+  addPiece(back, FABRIC);
+
+  // Pedestal (dark)
+  const base = new RoundedBoxGeometry(0.30, 0.34, 0.30, 2, 0.075);
+  base.translate(0, 0.17, 0.02);
+  addPiece(base, DARK);
+
+  // Armrests (dark)
+  const armL = new RoundedBoxGeometry(0.07, 0.10, 0.44, 2, 0.035);
+  armL.translate(-0.235, 0.58, 0.02);
+  addPiece(armL, DARK);
+
+  const armR = new RoundedBoxGeometry(0.07, 0.10, 0.44, 2, 0.035);
+  armR.translate(0.235, 0.58, 0.02);
+  addPiece(armR, DARK);
+
+  const merged = mergeGeometries(pieces, false);
+  merged.deleteAttribute('normal');
+  merged.deleteAttribute('uv');
+  const smooth = mergeVertices(merged, 0.0005);
+  smooth.computeVertexNormals();
+  return smooth;
+})();
+
+/* ---- Polished seat materials ---- */
+/*  AVAILABLE  = deep velvet cinema red                    */
+/*  HOVER      = warm coral-red, lifted + glowing           */
+/*  SELECTED   = luxury gold, emissive, unmistakable        */
+const matAvailable = new THREE.MeshPhysicalMaterial({
+  color: 0xc62828,
+  vertexColors: true,
+  roughness: 0.42,
+  metalness: 0.06,
+  clearcoat: 0.9,
+  clearcoatRoughness: 0.2,
+  envMap: seatEnv,
+  envMapIntensity: 0.65
+});
+
+const matSelected = new THREE.MeshPhysicalMaterial({
+  color: 0xffb300,
+  vertexColors: true,
+  roughness: 0.34,
+  metalness: 0.28,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.14,
+  emissive: 0xffa000,
+  emissiveIntensity: 0.5,
+  envMap: seatEnv,
+  envMapIntensity: 0.95
+});
+
+const matHover = new THREE.MeshPhysicalMaterial({
+  color: 0xff7a5c,
+  vertexColors: true,
+  roughness: 0.3,
+  metalness: 0.08,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.12,
+  emissive: 0xff5a3c,
+  emissiveIntensity: 0.45,
+  envMap: seatEnv,
+  envMapIntensity: 0.9
+});
+
+/* =========================================================
+   STATE
+   ========================================================= */
+const seatMeshes     = [];
+const meshById       = new Map();
+const partHitPlanes  = [];
+const selectedMeshes = new Map();
+const spawningSeats  = [];
+
+let mode = 'loading';
+let flight = null;
+let hoveredPartKey = null;
+let hoveredSeat    = null;
+let currentPartKey = null;
+let currentSeatId  = null;
+
+const camPos    = OVERVIEW_POS.clone();
+const camTarget = OVERVIEW_TARGET.clone();
+
+let ptrX = 0, ptrY = 0, ptrTX = 0, ptrTY = 0;
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+/* =========================================================
+   PROGRESSIVE BUILD
+   ========================================================= */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function buildChunk(layer, block) {
+  const key  = `${layer}-${block}`;
+  const part = parts.get(key);
+
+  ROWS.filter(r => Math.floor(r.index / ROWS_PER_LAYER) === layer).forEach(row => {
+    row.seats.filter(s => s.block === block).forEach(seat => {
+      const mesh = new THREE.Mesh(seatGeo, matAvailable);
+      mesh.position.set(seat.x, row.baseY, row.z);
+      mesh.userData = {
+        seatId: seat.id,
+        partKey: key,
+        selected: false,
+        spawnTime: performance.now(),
+        seat: { x: seat.x, z: row.z, baseY: row.baseY },
+      };
+      mesh.scale.setScalar(0.01);
+      scene.add(mesh);
+      seatMeshes.push(mesh);
+      meshById.set(seat.id, mesh);
+      spawningSeats.push(mesh);
+      part.seats.push(mesh);
+    });
+  });
+
+  const { minX, maxX, minZ, maxZ } = part.bounds;
+  const padW = maxX - minX + 0.3;
+  const padD = maxZ - minZ + 0.3;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const floorY = layer * TIER_RISE + 0.005;
+
+  const outlinePts = [
+    new THREE.Vector3(-padW / 2, 0, -padD / 2),
+    new THREE.Vector3( padW / 2, 0, -padD / 2),
+    new THREE.Vector3( padW / 2, 0,  padD / 2),
+    new THREE.Vector3(-padW / 2, 0,  padD / 2),
+  ];
+  const outlineGeo = new THREE.BufferGeometry().setFromPoints(outlinePts);
+  const outlineMat = new THREE.LineBasicMaterial({
+    color: 0x6a4030, transparent: true, opacity: 0.42
+  });
+  const outline = new THREE.LineLoop(outlineGeo, outlineMat);
+  outline.position.set(cx, floorY, cz);
+  scene.add(outline);
+  part.outline = outline;
+
+  const hitMat = new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 0, depthWrite: false
+  });
+  const hitPlane = new THREE.Mesh(new THREE.PlaneGeometry(padW, padD), hitMat);
+  hitPlane.rotation.x = -Math.PI / 2;
+  hitPlane.position.set(cx, floorY + 0.006, cz);
+  hitPlane.userData = { partKey: key };
+  scene.add(hitPlane);
+  partHitPlanes.push(hitPlane);
+  part.hitPlane = hitPlane;
+}
+
+const loaderEl   = document.getElementById('loader');
+const loaderLine = document.getElementById('loaderLine');
+const loaderFill = document.getElementById('loaderFill');
+
+async function buildAuditorium() {
+  let step = 0;
+  const totalSteps = 9;
+
+  for (let L = 0; L < 3; L++) {
+    for (let B = 0; B < 3; B++) {
+      buildChunk(L, B);
+      step++;
+      loaderLine.textContent =
+        LAYER_NAMES[L] + ' · Layer ' + (L + 1) + '/3 · Block ' + (B + 1) + '/3';
+      loaderFill.style.width = Math.round((step / totalSteps) * 100) + '%';
+      await sleep(85);
+    }
+  }
+
+  loaderEl.classList.add('hidden');
+  mode = 'overview';
+  syncUI();
+}
+
+/* =========================================================
+   UI
+   ========================================================= */
+const seatPanel   = document.getElementById('seatPanel');
+const spLabel     = document.getElementById('spLabel');
+const spSeatEl    = document.getElementById('spSeat');
+const spNote      = document.getElementById('spNote');
+const backBtn     = document.getElementById('backBtn');
+const tooltipEl   = document.getElementById('tooltip');
+const tooltipTxt  = tooltipEl.querySelector('.txt');
+const statTotalEl = document.getElementById('statTotal');
+const statSelEl   = document.getElementById('statSel');
+
+function syncUI() {
+  if (mode === 'partview') {
+    seatPanel.classList.remove('hidden');
+    spLabel.textContent  = 'PART';
+    spSeatEl.textContent = partName(currentPartKey);
+    spNote.textContent   = 'Hover a seat · click to view from it';
+    backBtn.textContent  = '← Back to overview';
+  } else if (mode === 'seatview') {
+    seatPanel.classList.remove('hidden');
+    spLabel.textContent  = 'VIEW FROM';
+    spSeatEl.textContent = currentSeatId || '—';
+    spNote.textContent   = 'Looking at the screen';
+    backBtn.textContent  = '← Back to part';
+  } else {
+    seatPanel.classList.add('hidden');
+  }
+}
+
+function updateStats() {
+  const list = Array.from(selectedMeshes.keys());
+  statTotalEl.textContent = 'TOTAL SEATS ' + TOTAL_SEATS;
+  statSelEl.textContent =
+    'SELECTED ' + list.length + ' / ' + MAX_SELECT +
+    (list.length ? ' · ' + list.join(', ') : '');
+}
+updateStats();
+
+function flashMax() {
+  statSelEl.classList.add('warn');
+  setTimeout(() => statSelEl.classList.remove('warn'), 650);
+}
+
+function showTooltip(x, y, text, isSelected) {
+  tooltipTxt.textContent = text;
+  tooltipEl.classList.add('show');
+  tooltipEl.classList.toggle('is-selected', !!isSelected);
+  tooltipEl.style.left = x + 'px';
+  tooltipEl.style.top  = y + 'px';
+}
+function hideTooltip() { tooltipEl.classList.remove('show'); }
+
+/* =========================================================
+   OUTLINES
+   ========================================================= */
+function refreshOutlines() {
+  parts.forEach(p => {
+    if (!p.outline) return;
+    const isActive = p.key === hoveredPartKey || p.key === currentPartKey;
+    p.outline.material.color.setHex(isActive ? 0xffb300 : 0x6a4030);
+    p.outline.material.opacity = isActive ? 0.95 : 0.42;
+  });
+}
+
+/* =========================================================
+   PART HOVER
+   ========================================================= */
+function setHoveredPart(partKey) {
+  if (partKey === hoveredPartKey) return;
+  clearHoveredPart();
+  if (!partKey) return;
+
+  hoveredPartKey = partKey;
+  const part = parts.get(partKey);
+  part.seats.forEach(m => {
+    if (!m.userData.spawnTime) m.scale.setScalar(1.06);
+    if (!m.userData.selected) m.material = matHover;
+  });
+  refreshOutlines();
+}
+
+function clearHoveredPart() {
+  if (!hoveredPartKey) return;
+  const part = parts.get(hoveredPartKey);
+  if (part) {
+    part.seats.forEach(m => {
+      if (!m.userData.spawnTime) m.scale.setScalar(1);
+      m.material = m.userData.selected ? matSelected : matAvailable;
+    });
+  }
+  hoveredPartKey = null;
+  refreshOutlines();
+}
+
+/* =========================================================
+   SEAT HOVER
+   ========================================================= */
+function setHoveredSeat(mesh) {
+  if (hoveredSeat === mesh) return;
+  if (hoveredSeat) {
+    hoveredSeat.scale.setScalar(1);
+    hoveredSeat.material = hoveredSeat.userData.selected ? matSelected : matAvailable;
+  }
+  hoveredSeat = mesh;
+  if (hoveredSeat) {
+    hoveredSeat.scale.setScalar(1.18);
+    hoveredSeat.material = matHover;
+  }
+}
+
+/* =========================================================
+   PICKING
+   ========================================================= */
+function updateRay(clientX, clientY) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
+  ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+}
+
+function pickOverviewPart(clientX, clientY) {
+  updateRay(clientX, clientY);
+  const seatHits = raycaster.intersectObjects(seatMeshes, false);
+  if (seatHits.length) return seatHits[0].object.userData.partKey;
+  const planeHits = raycaster.intersectObjects(partHitPlanes, false);
+  if (planeHits.length) return planeHits[0].object.userData.partKey;
+  return null;
+}
+
+function pickPartviewSeat(clientX, clientY) {
+  updateRay(clientX, clientY);
+  const hits = raycaster.intersectObjects(seatMeshes, false);
+  for (const h of hits) {
+    if (h.object.userData.partKey === currentPartKey) return h.object;
+  }
+  return null;
+}
+
+/* =========================================================
+   CAMERA FLIGHT
+   ========================================================= */
+const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function flyTo(pos, target, endMode, fovTo) {
+  flight = {
+    start: performance.now(),
+    dur: 1250,
+    fromPos: camPos.clone(),
+    toPos: pos.clone(),
+    fromTarget: camTarget.clone(),
+    toTarget: target.clone(),
+    fromFov: camera.fov,
+    toFov: fovTo ?? camera.fov,
+    endMode,
+  };
+  mode = 'flying';
+  clearHoveredPart();
+  setHoveredSeat(null);
+  hideTooltip();
+  renderer.domElement.style.cursor = 'default';
+  syncUI();
+}
+
+function flyToOverview() {
+  currentPartKey = null;
+  currentSeatId  = null;
+  refreshOutlines();
+  flyTo(OVERVIEW_POS.clone(), OVERVIEW_TARGET.clone(), 'overview', 50);
+}
+
+function flyToPart(partKey) {
+  const part = parts.get(partKey);
+  const { minX, maxX, minZ, maxZ } = part.bounds;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const baseY = part.layer * TIER_RISE;
+
+  currentPartKey = partKey;
+  currentSeatId  = null;
+  refreshOutlines();
+
+  const eye    = new THREE.Vector3(cx, baseY + 11, cz - 10);
+  const target = new THREE.Vector3(cx, baseY + 0.5, cz);
+  flyTo(eye, target, 'partview', 60);
+}
+
+function flyToSeat(seat) {
+  const eye = new THREE.Vector3(
+    seat.x,
+    seat.baseY + 1.42,
+    seat.z + 0.15
+  );
+  flyTo(eye, SCREEN_CENTER.clone(), 'seatview', 62);
+}
+
+/* =========================================================
+   CLICK HANDLERS
+   ========================================================= */
+function handleOverviewClick(partKey) {
+  if (!partKey) return;
+  flyToPart(partKey);
+}
+
+function handlePartviewClick(seatMesh) {
+  const id = seatMesh.userData.seatId;
+
+  if (seatMesh.userData.selected) {
+    seatMesh.userData.selected = false;
+    seatMesh.material = hoveredSeat === seatMesh ? matHover : matAvailable;
+    selectedMeshes.delete(id);
+    updateStats();
+    return;
+  }
+
+  if (selectedMeshes.size >= MAX_SELECT) { flashMax(); return; }
+
+  seatMesh.userData.selected = true;
+  seatMesh.material = matSelected;
+  selectedMeshes.set(id, seatMesh);
+  updateStats();
+
+  currentSeatId = id;
+  flyToSeat(seatMesh.userData.seat);
+}
+
+/* =========================================================
+   EVENTS
+   ========================================================= */
+window.addEventListener('pointermove', (e) => {
+  ptrTX = (e.clientX / window.innerWidth) * 2 - 1;
+  ptrTY = (e.clientY / window.innerHeight) * 2 - 1;
+
+  if (flight) {
+    setHoveredSeat(null);
+    clearHoveredPart();
+    hideTooltip();
+    renderer.domElement.style.cursor = 'default';
+    return;
+  }
+
+  if (mode === 'overview') {
+    const pk = pickOverviewPart(e.clientX, e.clientY);
+    if (pk) {
+      setHoveredPart(pk);
+      showTooltip(e.clientX, e.clientY, partName(pk) + ' · click to zoom in', false);
+      renderer.domElement.style.cursor = 'pointer';
+    } else {
+      clearHoveredPart();
+      hideTooltip();
+      renderer.domElement.style.cursor = 'default';
+    }
+  } else if (mode === 'partview') {
+    const seat = pickPartviewSeat(e.clientX, e.clientY);
+    setHoveredSeat(seat);
+    if (seat) {
+      showTooltip(
+        e.clientX, e.clientY,
+        seat.userData.seatId + ' · click to view from it',
+        seat.userData.selected
+      );
+      renderer.domElement.style.cursor = 'pointer';
+    } else {
+      hideTooltip();
+      renderer.domElement.style.cursor = 'default';
+    }
+  } else {
+    setHoveredSeat(null);
+    clearHoveredPart();
+    hideTooltip();
+    renderer.domElement.style.cursor = 'default';
+  }
+});
+
+renderer.domElement.addEventListener('click', (e) => {
+  if (flight) return;
+
+  if (mode === 'overview') {
+    const pk = pickOverviewPart(e.clientX, e.clientY);
+    if (pk) handleOverviewClick(pk);
+  } else if (mode === 'partview') {
+    const seat = pickPartviewSeat(e.clientX, e.clientY);
+    if (seat) handlePartviewClick(seat);
+  }
+});
+
+backBtn.addEventListener('click', () => {
+  if (mode === 'seatview' && currentPartKey) {
+    flyToPart(currentPartKey);
+  } else if (mode === 'partview') {
+    flyToOverview();
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (mode === 'seatview' && currentPartKey) flyToPart(currentPartKey);
+  else if (mode === 'partview') flyToOverview();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* =========================================================
+   RENDER LOOP
+   ========================================================= */
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  if (dust) {
+    const attr = dust.geometry.attributes.position;
+    const arr  = attr.array;
+    const sp   = dust.userData.speeds;
+    for (let i = 0; i < sp.length; i++) {
+      arr[i * 3 + 1] += sp[i];
+      if (arr[i * 3 + 1] > 10.5) arr[i * 3 + 1] = -0.5;
+    }
+    attr.needsUpdate = true;
+  }
+
+  for (let i = spawningSeats.length - 1; i >= 0; i--) {
+    const m = spawningSeats[i];
+    const t = Math.min(1, (now - m.userData.spawnTime) / 420);
+    const s = 0.01 + 0.99 * (t * t * (3 - 2 * t));
+    m.scale.setScalar(s);
+    if (t >= 1) {
+      delete m.userData.spawnTime;
+      spawningSeats.splice(i, 1);
+    }
+  }
+
+  if (flight) {
+    const k = Math.min(1, (now - flight.start) / flight.dur);
+    const e = easeInOutCubic(k);
+    camPos.lerpVectors(flight.fromPos, flight.toPos, e);
+    camTarget.lerpVectors(flight.fromTarget, flight.toTarget, e);
+    camera.fov = flight.fromFov + (flight.toFov - flight.fromFov) * e;
+    camera.updateProjectionMatrix();
+
+    if (k >= 1) {
+      mode = flight.endMode;
+      flight = null;
+      syncUI();
+    }
+  }
+
+  ptrX += (ptrTX - ptrX) * 0.08;
+  ptrY += (ptrTY - ptrY) * 0.08;
+
+  const pos = camPos.clone();
+  const tgt = camTarget.clone();
+
+  if (!flight) {
+    if (mode === 'overview') {
+      pos.x += ptrX * 1.6;
+      pos.y += -ptrY * 1.0;
+    } else if (mode === 'seatview') {
+      tgt.x += THREE.MathUtils.clamp(ptrX * 2.5, -3.5, 3.5);
+      tgt.y += THREE.MathUtils.clamp(-ptrY * 1.4, -2.2, 2.2);
+    } else if (mode === 'partview') {
+      tgt.x += ptrX * 0.7;
+      tgt.y += -ptrY * 0.35;
+    }
+  }
+
+  camera.position.copy(pos);
+  camera.lookAt(tgt);
+
+  renderer.render(scene, camera);
+}
+
+/* =========================================================
+   GO
+   ========================================================= */
+camera.position.copy(camPos);
+camera.lookAt(camTarget);
+
+requestAnimationFrame(animate);
+buildAuditorium();
+</script>
+</body>
+</html>
