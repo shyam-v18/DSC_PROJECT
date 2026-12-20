@@ -12,6 +12,8 @@ const Navbar = () => {
       ? "/teacher/dashboard"
       : "/student/dashboard";
 
+  const canBook = user && (user.role === "student" || user.role === "teacher");
+
   const handleLogout = () => {
     logout();
     navigate("/");
@@ -20,10 +22,23 @@ const Navbar = () => {
   return (
     <nav className="bg-slate-900 text-white shadow-lg">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-        <Link to="/" className="text-2xl font-bold">🎬 CineBook</Link>
+        <Link to="/" className="text-2xl font-bold">
+          🎬 CineBook
+        </Link>
 
         <div className="flex items-center gap-3">
-          <Link to="/" className="text-sm hover:text-sky-400 transition">Home</Link>
+          <Link to="/" className="text-sm hover:text-sky-400 transition">
+            Home
+          </Link>
+
+          {canBook && (
+            <Link
+              to="/my-bookings"
+              className="text-sm hover:text-sky-400 transition"
+            >
+              My Bookings
+            </Link>
+          )}
 
           {!user ? (
             <>

@@ -6,6 +6,8 @@ import Signup from "./pages/Signup";
 import StudentDashboard from "./pages/StudentDashboard";
 import TeacherDashboard from "./pages/TeacherDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
+import BookingPage from "./pages/BookingPage";
+import MyBookings from "./pages/MyBookings";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 const App = () => (
@@ -24,7 +26,6 @@ const App = () => (
           </ProtectedRoute>
         }
       />
-
       <Route
         path="/teacher/dashboard"
         element={
@@ -33,12 +34,28 @@ const App = () => (
           </ProtectedRoute>
         }
       />
-
       <Route
         path="/admin/dashboard"
         element={
           <ProtectedRoute allowedRoles={["admin"]}>
             <AdminDashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/booking/:showId"
+        element={
+          <ProtectedRoute allowedRoles={["student", "teacher"]}>
+            <BookingPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/my-bookings"
+        element={
+          <ProtectedRoute allowedRoles={["student", "teacher"]}>
+            <MyBookings />
           </ProtectedRoute>
         }
       />

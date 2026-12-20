@@ -11,6 +11,8 @@ const userSchema = new mongoose.Schema(
       enum: ["student", "teacher", "admin"],
       default: "student",
     },
+    year: { type: String, default: "", trim: true },
+    course: { type: String, default: "", trim: true },
   },
   { timestamps: true }
 );

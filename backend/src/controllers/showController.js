@@ -1,4 +1,5 @@
 import Show from "../models/Show.js";
+import Booking from "../models/Booking.js";
 import Movie from "../models/Movie.js";
 import { VALID_SEAT_SET, TOTAL_SEATS, sortSeatIds } from "../config/seatLayout.js";
 
@@ -20,11 +21,7 @@ export const createShow = async (req, res) => {
     });
 
     const populated = await show.populate("movie", "title posterUrl trailerUrl");
-    res.status(201).json({
-      message: "Show created",
-      show: populated,
-      totalSeats: TOTAL_SEATS,
-    });
+    res.status(201).json({ message: "Show created", show: populated, totalSeats: TOTAL_SEATS });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -36,6 +33,17 @@ export const getShows = async (req, res) => {
       .populate("movie", "title description posterUrl trailerUrl")
       .sort({ date: 1 });
     res.json({ shows, totalSeats: TOTAL_SEATS });
+  } catch (error) {
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+export const getShowById = async (req, res) => {
+  try {
+    const show = await Show.findById(req.params.id)
+      .populate("movie", "title description posterUrl trailerUrl");
+    if (!show) return res.status(404).json({ message: "Show not found" });
+    res.json({ show, totalSeats: TOTAL_SEATS });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -56,6 +64,7 @@ export const deleteShow = async (req, res) => {
   try {
     const show = await Show.findByIdAndDelete(req.params.id);
     if (!show) return res.status(404).json({ message: "Show not found" });
+    await Booking.deleteMany({ show: req.params.id });
     res.json({ message: "Show deleted" });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
@@ -79,8 +88,26 @@ export const updateReservedSeats = async (req, res) => {
     const show = await Show.findById(req.params.id);
     if (!show) return res.status(404).json({ message: "Show not found" });
 
+    const oldSet = new Set(show.reservedSeats);
+    const newSet = new Set(reservedSeats);
+    const removedSeats = [...oldSet].filter((s) => !newSet.has(s));
+
     show.reservedSeats = sortSeatIds(reservedSeats);
     await show.save();
+
+    // Admin removed seats → also remove them from any bookings holding them
+    if (removedSeats.length > 0) {
+      const bookings = await Booking.find({ show: show._id });
+      for (const b of bookings) {
+        const remaining = b.seats.filter((s) => !removedSeats.includes(s));
+        if (remaining.length === 0) {
+          await Booking.findByIdAndDelete(b._id);
+        } else if (remaining.length !== b.seats.length) {
+          b.seats = remaining;
+          await b.save();
+        }
+      }
+    }
 
     const populated = await show.populate("movie", "title posterUrl trailerUrl");
     res.json({ message: "Seats updated", show: populated });

@@ -11,8 +11,10 @@ const AdminDashboard = () => {
   const [shows, setShows] = useState([]);
   const [stats, setStats] = useState(null);
   const [totalSeats, setTotalSeats] = useState(0);
+  const [yearCourseCombos, setYearCourseCombos] = useState([]);
   const [selectedShow, setSelectedShow] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState(null);
 
   const token = localStorage.getItem("token");
 
@@ -33,6 +35,7 @@ const AdminDashboard = () => {
       const moviesData = await moviesRes.json();
       const showsData = await showsRes.json();
       setStats(dashData.stats);
+      setYearCourseCombos(dashData.yearCourseCombos || []);
       setTotalSeats(showsData.totalSeats || 0);
       setMovies(moviesData.movies || []);
       setShows(showsData.shows || []);
@@ -65,6 +68,30 @@ const AdminDashboard = () => {
     }
     setSelectedShow(null);
     loadAll();
+  };
+
+  const handleDeleteShow = async (show) => {
+    const title = show.movie?.title || "this show";
+    const dateLabel = new Date(show.date).toLocaleDateString();
+    const confirmed = window.confirm(
+      `Delete show "${title}" on ${dateLabel} at ${show.time} (${show.batch})?\n\nThis cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(show._id);
+    try {
+      const res = await fetch(`http://localhost:5000/api/shows/${show._id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.message || "Failed to delete show");
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   if (loading) return <div className="p-10 text-center text-slate-400">Loading...</div>;
@@ -144,7 +171,12 @@ const AdminDashboard = () => {
 
         {activeTab === "shows" && (
           <div className="mt-6 space-y-8">
-            <ShowForm token={token} movies={movies} onCreated={loadAll} />
+            <ShowForm
+              token={token}
+              movies={movies}
+              yearCourseCombos={yearCourseCombos}
+              onCreated={loadAll}
+            />
             <div>
               <h2 className="text-xl font-semibold text-sky-400">🎭 All Shows</h2>
               {shows.length === 0 ? (
@@ -166,12 +198,22 @@ const AdminDashboard = () => {
                             {totalSeats ? ` · ${totalSeats - show.reservedSeats.length} available / ${totalSeats}` : ""}
                           </p>
                         </div>
-                        <button
-                          onClick={() => setSelectedShow(show)}
-                          className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600"
-                        >
-                          Manage Seats
-                        </button>
+
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setSelectedShow(show)}
+                            className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600"
+                          >
+                            Manage Seats
+                          </button>
+                          <button
+                            onClick={() => handleDeleteShow(show)}
+                            disabled={deletingId === show._id}
+                            className="rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-60"
+                          >
+                            {deletingId === show._id ? "Deleting..." : "Delete"}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}

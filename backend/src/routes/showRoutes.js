@@ -4,6 +4,7 @@ import { allowRoles } from "../middleware/roleMiddleware.js";
 import {
   createShow,
   getShows,
+  getShowById,
   updateShow,
   deleteShow,
   updateReservedSeats,
@@ -12,6 +13,7 @@ import {
 const router = express.Router();
 
 router.get("/", protect, getShows);
+router.get("/:id", protect, getShowById);
 router.post("/", protect, allowRoles("admin"), createShow);
 router.put("/:id", protect, allowRoles("admin"), updateShow);
 router.delete("/:id", protect, allowRoles("admin"), deleteShow);

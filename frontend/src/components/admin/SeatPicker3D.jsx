@@ -4,7 +4,9 @@ import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometr
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-/* ---- config ---- */
+/* =========================================================
+   CONFIG
+   ========================================================= */
 const SEAT_W = 0.54;
 const ROW_DEPTH = 0.92;
 const TIER_RISE = 1.0;
@@ -12,7 +14,7 @@ const ROWS_PER_LAYER = 10;
 const SCREEN_Z = -6.5;
 const SCREEN_W = 19;
 const SCREEN_H = 7.2;
-const SCREEN_BOTTOM = 1.15;
+const SCREEN_BOTTOM = 3.0; // ⬆ raised from 1.15
 const SCREEN_CENTER = new THREE.Vector3(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z);
 const OVERVIEW_POS = new THREE.Vector3(0, 25, 42);
 const OVERVIEW_TARGET = new THREE.Vector3(0, 1.5, 10.5);
@@ -21,12 +23,12 @@ const BLOCK_NAMES = ["Left", "Center", "Right"];
 
 const ROW_DEFS = [
   { id: "A", sections: [31], parts: [10, 11, 10], stretch: false },
-  ...["B","C","D","E","F","G","H","I"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  ...["B", "C", "D", "E", "F", "G", "H", "I"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
   { id: "J", sections: [10], parts: [0, 10, 0], wrapperShift: -22 },
-  ...["K","L","M","N","O","P","Q","R","S","T"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  ...["K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
   { id: "U", sections: [7, 10, 7], parts: [7, 10, 7] },
-  ...["V","W","X","Y","Z"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
-  ...["WW","XX","YY","ZZ"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  ...["V", "W", "X", "Y", "Z"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+  ...["WW", "XX", "YY", "ZZ"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
 ].reverse();
 
 const PX = SEAT_W / 24;
@@ -43,7 +45,9 @@ function buildRowLayouts() {
     for (let i = 0; i < last; i++) totalPx += AISLES[Math.min(i, 1)];
 
     const partOf = [];
-    def.parts.forEach((n, p) => { for (let k = 0; k < n; k++) partOf.push(p); });
+    def.parts.forEach((n, p) => {
+      for (let k = 0; k < n; k++) partOf.push(p);
+    });
 
     let cursor = -totalPx / 2 + (def.wrapperShift || 0);
     let counter = 1;
@@ -52,7 +56,8 @@ function buildRowLayouts() {
     def.sections.forEach((n, si) => {
       let off = 0;
       if (def.stretch !== false) {
-        if (si === last) off = 8; else if (si === 0) off = -8;
+        if (si === last) off = 8;
+        else if (si === 0) off = -8;
       }
       for (let i = 0; i < n; i++) {
         seats.push({
@@ -71,33 +76,42 @@ function buildRowLayouts() {
 
 const ROWS = buildRowLayouts();
 
-/**
- * Props:
- *  - initialReserved: string[]   seat IDs that are already reserved (shown gold)
- *  - maxSelect:       number|null (null = unlimited, for admin)
- *  - onConfirm:       (seatIds: string[]) => void
- *  - onCancel:        () => void
- *  - title:           string (shown at the top)
- */
-const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCancel, title = "Manage Seats" }) => {
+/* =========================================================
+   COMPONENT
+   mode = "admin" → admin reserves/unreserves seats
+   mode = "book"  → student/teacher books seats
+                    (initialReserved seats are locked/unavailable)
+   ========================================================= */
+const SeatPicker3D = ({
+  initialReserved = [],
+  maxSelect = null,
+  mode = "admin",
+  onConfirm,
+  onCancel,
+  title = "Manage Seats",
+}) => {
   const containerRef = useRef(null);
   const tooltipRef = useRef(null);
-  const loaderRef = useRef(null);
   const loaderLineRef = useRef(null);
   const loaderFillRef = useRef(null);
 
-  const [selectedCount, setSelectedCount] = useState(initialReserved.length);
-  const [mode, setMode] = useState("loading");
+  const [viewMode, setViewMode] = useState("loading");
   const [partName, setPartName] = useState("");
+  const [currentSeatId, setCurrentSeatId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [warn, setWarn] = useState(false);
+  const [selectedCount, setSelectedCount] = useState(
+    mode === "admin" ? initialReserved.length : 0
+  );
 
-  const propsRef = useRef({ initialReserved, maxSelect, onConfirm, onCancel });
-  propsRef.current = { initialReserved, maxSelect, onConfirm, onCancel };
+  const propsRef = useRef({ initialReserved, maxSelect, onConfirm, onCancel, mode });
+  propsRef.current = { initialReserved, maxSelect, onConfirm, onCancel, mode };
 
   const stateRef = useRef({
     selectedSeats: new Set(),
+    lockedSeats: new Set(),
     currentPartKey: null,
+    currentSeatId: null,
     hoveredPartKey: null,
     hoveredSeat: null,
     mode: "loading",
@@ -106,17 +120,29 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
   useEffect(() => {
     const container = containerRef.current;
     const state = stateRef.current;
-    state.selectedSeats = new Set(propsRef.current.initialReserved);
+    const pickerMode = propsRef.current.mode;
+
+    state.selectedSeats = new Set();
+    state.lockedSeats = new Set();
+
+    if (pickerMode === "admin") {
+      state.selectedSeats = new Set(propsRef.current.initialReserved);
+    } else {
+      state.lockedSeats = new Set(propsRef.current.initialReserved);
+    }
 
     /* ---- renderer ---- */
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
-    /* ---- env ---- */
+    /* ---- env map ---- */
     const seatEnv = (() => {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
@@ -129,7 +155,12 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     scene.background = new THREE.Color(0x0d0708);
     scene.fog = new THREE.Fog(0x0d0708, 95, 210);
 
-    const camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.1, 400);
+    const camera = new THREE.PerspectiveCamera(
+      50,
+      container.clientWidth / container.clientHeight,
+      0.1,
+      400
+    );
 
     scene.add(new THREE.HemisphereLight(0xffe8d6, 0x1a0a0c, 0.9));
     const keyLight = new THREE.DirectionalLight(0xffe4d1, 1.15);
@@ -151,7 +182,8 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     /* ---- screen ---- */
     function makeScreenTexture() {
       const c = document.createElement("canvas");
-      c.width = 512; c.height = 256;
+      c.width = 512;
+      c.height = 256;
       const ctx = c.getContext("2d");
       const g = ctx.createRadialGradient(256, 150, 30, 256, 128, 320);
       g.addColorStop(0.0, "#ffffff");
@@ -185,8 +217,14 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
 
     /* ---- platforms ---- */
     let maxW = 0;
-    ROWS.forEach((r) => { maxW = Math.max(maxW, r.width); });
-    const platformMat = new THREE.MeshStandardMaterial({ color: 0x1a1012, roughness: 0.95, metalness: 0.04 });
+    ROWS.forEach((r) => {
+      maxW = Math.max(maxW, r.width);
+    });
+    const platformMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1012,
+      roughness: 0.95,
+      metalness: 0.04,
+    });
     for (let L = 0; L < 3; L++) {
       const layerRows = ROWS.filter((r) => Math.floor(r.index / ROWS_PER_LAYER) === L);
       if (!layerRows.length) continue;
@@ -259,7 +297,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
 
     /* ---- projector beam ---- */
     (function buildProjectorBeam() {
-      const projectorPos = new THREE.Vector3(0, 8.5, 29.5);
+      const projectorPos = new THREE.Vector3(0, 10.5, 29.5); // ⬆ raised from 8.5
       const dirVec = projectorPos.clone().sub(SCREEN_CENTER);
       const beamLen = dirVec.length();
       const dir = dirVec.normalize();
@@ -361,6 +399,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       return smooth;
     })();
 
+    /* ---- materials ---- */
     const matAvailable = new THREE.MeshPhysicalMaterial({
       color: 0xc62828, vertexColors: true, roughness: 0.42, metalness: 0.06,
       clearcoat: 0.9, clearcoatRoughness: 0.2, envMap: seatEnv, envMapIntensity: 0.65,
@@ -375,8 +414,12 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       clearcoat: 1.0, clearcoatRoughness: 0.12, emissive: 0xff5a3c,
       emissiveIntensity: 0.45, envMap: seatEnv, envMapIntensity: 0.9,
     });
+    const matUnavailable = new THREE.MeshPhysicalMaterial({
+      color: 0x404048, vertexColors: true, roughness: 0.6, metalness: 0.1,
+      clearcoat: 0.4, clearcoatRoughness: 0.35, envMap: seatEnv, envMapIntensity: 0.35,
+    });
 
-    /* ---- parts + layout ---- */
+    /* ---- parts ---- */
     const parts = new Map();
     for (let L = 0; L < 3; L++) {
       for (let B = 0; B < 3; B++) {
@@ -407,7 +450,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       return LAYER_NAMES[p.layer] + " · " + BLOCK_NAMES[p.block];
     };
 
-    /* ---- state (local to effect) ---- */
+    /* ---- scene state ---- */
     const seatMeshes = [];
     const meshById = new Map();
     const partHitPlanes = [];
@@ -423,7 +466,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     let animationId;
     let disposed = false;
 
-    /* ---- building ---- */
+    /* ---- build ---- */
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     function buildChunk(layer, block) {
@@ -431,11 +474,17 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       const part = parts.get(key);
       ROWS.filter((r) => Math.floor(r.index / ROWS_PER_LAYER) === layer).forEach((row) => {
         row.seats.filter((s) => s.block === block).forEach((seat) => {
-          const isReserved = state.selectedSeats.has(seat.id);
-          const mesh = new THREE.Mesh(seatGeo, isReserved ? matReserved : matAvailable);
+          const isLocked = state.lockedSeats.has(seat.id);
+          const isSelected = state.selectedSeats.has(seat.id);
+          let material;
+          if (isLocked) material = matUnavailable;
+          else if (isSelected) material = matReserved;
+          else material = matAvailable;
+
+          const mesh = new THREE.Mesh(seatGeo, material);
           mesh.position.set(seat.x, row.baseY, row.z);
           mesh.userData = {
-            seatId: seat.id, partKey: key, selected: isReserved,
+            seatId: seat.id, partKey: key, selected: isSelected, locked: isLocked,
             spawnTime: performance.now(),
             seat: { x: seat.x, z: row.z, baseY: row.baseY },
           };
@@ -445,7 +494,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
           meshById.set(seat.id, mesh);
           spawningSeats.push(mesh);
           part.seats.push(mesh);
-          if (isReserved) selectedMeshes.set(seat.id, mesh);
+          if (isSelected) selectedMeshes.set(seat.id, mesh);
         });
       });
 
@@ -498,7 +547,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       }
       if (disposed) return;
       state.mode = "overview";
-      setMode("overview");
+      setViewMode("overview");
     }
 
     /* ---- outlines ---- */
@@ -520,7 +569,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       const part = parts.get(partKey);
       part.seats.forEach((m) => {
         if (!m.userData.spawnTime) m.scale.setScalar(1.06);
-        if (!m.userData.selected) m.material = matHover;
+        if (!m.userData.selected && !m.userData.locked) m.material = matHover;
       });
       refreshOutlines();
     }
@@ -530,7 +579,8 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       if (part) {
         part.seats.forEach((m) => {
           if (!m.userData.spawnTime) m.scale.setScalar(1);
-          m.material = m.userData.selected ? matReserved : matAvailable;
+          if (m.userData.locked) m.material = matUnavailable;
+          else m.material = m.userData.selected ? matReserved : matAvailable;
         });
       }
       state.hoveredPartKey = null;
@@ -542,16 +592,17 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       if (hoveredSeat === mesh) return;
       if (hoveredSeat) {
         hoveredSeat.scale.setScalar(1);
-        hoveredSeat.material = hoveredSeat.userData.selected ? matReserved : matAvailable;
+        if (hoveredSeat.userData.locked) hoveredSeat.material = matUnavailable;
+        else hoveredSeat.material = hoveredSeat.userData.selected ? matReserved : matAvailable;
       }
       hoveredSeat = mesh;
       if (hoveredSeat) {
         hoveredSeat.scale.setScalar(1.18);
-        hoveredSeat.material = matHover;
+        if (!hoveredSeat.userData.locked) hoveredSeat.material = matHover;
       }
     }
 
-    /* ---- ray pick ---- */
+    /* ---- ray picking ---- */
     function updateRay(clientX, clientY) {
       const r = renderer.domElement.getBoundingClientRect();
       ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
@@ -575,8 +626,9 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       return null;
     }
 
-    /* ---- flight ---- */
+    /* ---- camera flight ---- */
     const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
     function flyTo(pos, target, endMode, fovTo) {
       flight = {
         start: performance.now(), dur: 1250,
@@ -586,18 +638,22 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         endMode,
       };
       state.mode = "flying";
-      setMode("flying");
+      setViewMode("flying");
       clearHoveredPart();
       setHoveredSeat(null);
       hideTooltip();
       renderer.domElement.style.cursor = "default";
     }
+
     function flyToOverview() {
       state.currentPartKey = null;
+      state.currentSeatId = null;
+      setCurrentSeatId(null);
       setPartName("");
       refreshOutlines();
       flyTo(OVERVIEW_POS.clone(), OVERVIEW_TARGET.clone(), "overview", 50);
     }
+
     function flyToPart(partKey) {
       const part = parts.get(partKey);
       const { minX, maxX, minZ, maxZ } = part.bounds;
@@ -605,6 +661,8 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       const cz = (minZ + maxZ) / 2;
       const baseY = part.layer * TIER_RISE;
       state.currentPartKey = partKey;
+      state.currentSeatId = null;
+      setCurrentSeatId(null);
       setPartName(partNameFor(partKey));
       refreshOutlines();
       const eye = new THREE.Vector3(cx, baseY + 11, cz - 10);
@@ -612,8 +670,21 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       flyTo(eye, target, "partview", 60);
     }
 
-    /* ---- toggle selection ---- */
+    function flyToSeat(seatData, seatId) {
+      const eye = new THREE.Vector3(
+        seatData.x,
+        seatData.baseY + 1.42,
+        seatData.z + 0.15
+      );
+      state.currentSeatId = seatId;
+      setCurrentSeatId(seatId);
+      flyTo(eye, SCREEN_CENTER.clone(), "seatview", 62);
+    }
+
+    /* ---- toggle seat — DYNAMIC SWAP for max=1 ---- */
     function toggleSeat(mesh) {
+      if (mesh.userData.locked) return;
+
       const id = mesh.userData.seatId;
       const isSelected = mesh.userData.selected;
 
@@ -627,10 +698,25 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       }
 
       const max = propsRef.current.maxSelect;
+
       if (max && state.selectedSeats.size >= max) {
-        setWarn(true);
-        setTimeout(() => setWarn(false), 650);
-        return;
+        if (max === 1) {
+          /* ⚡ DYNAMIC SWAP: replace current selection with this one */
+          const oldIds = Array.from(state.selectedSeats);
+          oldIds.forEach((oldId) => {
+            const oldMesh = meshById.get(oldId);
+            if (oldMesh) {
+              oldMesh.userData.selected = false;
+              oldMesh.material = matAvailable;
+              selectedMeshes.delete(oldId);
+            }
+          });
+          state.selectedSeats.clear();
+        } else {
+          setWarn(true);
+          setTimeout(() => setWarn(false), 650);
+          return;
+        }
       }
 
       mesh.userData.selected = true;
@@ -638,6 +724,8 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       selectedMeshes.set(id, mesh);
       state.selectedSeats.add(id);
       setSelectedCount(state.selectedSeats.size);
+
+      flyToSeat(mesh.userData.seat, id);
     }
 
     /* ---- tooltip ---- */
@@ -683,12 +771,32 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         const seat = pickPartviewSeat(e.clientX, e.clientY);
         setHoveredSeat(seat);
         if (seat) {
-          showTooltip(
-            e.clientX, e.clientY,
-            seat.userData.seatId + (seat.userData.selected ? " · click to unreserve" : " · click to reserve"),
-            seat.userData.selected
-          );
-          renderer.domElement.style.cursor = "pointer";
+          let tooltipText;
+          let isSelectedStyle = false;
+
+          if (seat.userData.locked) {
+            tooltipText = seat.userData.seatId + " · already reserved";
+          } else if (seat.userData.selected) {
+            tooltipText =
+              seat.userData.seatId +
+              (pickerMode === "admin" ? " · click to unreserve" : " · click to unselect");
+            isSelectedStyle = true;
+          } else {
+            const max = propsRef.current.maxSelect;
+            const atMax = max && state.selectedSeats.size >= max;
+            if (atMax && max === 1) {
+              tooltipText = seat.userData.seatId + " · click to swap selection here";
+            } else if (atMax) {
+              tooltipText = seat.userData.seatId + ` · max ${max} seats — deselect one first`;
+            } else {
+              tooltipText =
+                seat.userData.seatId +
+                (pickerMode === "admin" ? " · click to reserve & view" : " · click to select & view");
+            }
+          }
+
+          showTooltip(e.clientX, e.clientY, tooltipText, isSelectedStyle);
+          renderer.domElement.style.cursor = seat.userData.locked ? "not-allowed" : "pointer";
         } else {
           hideTooltip();
           renderer.domElement.style.cursor = "default";
@@ -713,10 +821,14 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
       }
     };
 
-    /* ---- esc key ---- */
+    /* ---- Escape: seatview → partview → overview ---- */
     const onKeyDown = (e) => {
       if (e.key !== "Escape") return;
-      if (state.mode === "partview") flyToOverview();
+      if (state.mode === "seatview" && state.currentPartKey) {
+        flyToPart(state.currentPartKey);
+      } else if (state.mode === "partview") {
+        flyToOverview();
+      }
     };
 
     /* ---- resize ---- */
@@ -770,7 +882,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         if (k >= 1) {
           state.mode = flight.endMode;
           flight = null;
-          setMode(state.mode);
+          setViewMode(state.mode);
           if (state.mode === "overview") setPartName("");
         }
       }
@@ -784,6 +896,9 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         if (state.mode === "overview") {
           pos.x += ptrX * 1.6;
           pos.y += -ptrY * 1.0;
+        } else if (state.mode === "seatview") {
+          tgt.x += THREE.MathUtils.clamp(ptrX * 2.5, -3.5, 3.5);
+          tgt.y += THREE.MathUtils.clamp(-ptrY * 1.4, -2.2, 2.2);
         } else if (state.mode === "partview") {
           tgt.x += ptrX * 0.7;
           tgt.y += -ptrY * 0.35;
@@ -821,7 +936,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     };
   }, []);
 
-  /* ---- save handler ---- */
+  /* ---- save ---- */
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -831,10 +946,9 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     }
   };
 
-  /* ---- back handler ---- */
+  /* ---- back ---- */
   const handleBack = () => {
-    if (mode === "partview") {
-      // trigger internal flyToOverview via Escape
+    if (viewMode === "partview" || viewMode === "seatview") {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     }
   };
@@ -843,7 +957,6 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
     <div className="fixed inset-0 z-50 bg-black">
       <div ref={containerRef} className="absolute inset-0" />
 
-      {/* vignette */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
@@ -851,8 +964,7 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         }}
       />
 
-      {/* loading */}
-      {mode === "loading" && (
+      {viewMode === "loading" && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 backdrop-blur-sm">
           <div className="w-[min(440px,86vw)] text-center">
             <div className="text-sm uppercase tracking-[3px] text-[#e8d0b8]">
@@ -872,34 +984,42 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         </div>
       )}
 
-      {/* top HUD */}
       <div className="pointer-events-none absolute left-6 top-5 z-10">
         <div className="text-[13px] font-bold uppercase tracking-[3.5px] text-[#e8d0b8]">
           {title}
         </div>
         <div className="mt-1.5 text-xs text-[#8a7060]">
-          {mode === "overview" && (
+          {viewMode === "overview" && (
             <>
               <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">1</span>
               click a part to zoom in
             </>
           )}
-          {mode === "partview" && (
+          {viewMode === "partview" && (
             <>
               <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">2</span>
-              click a seat to reserve / unreserve
+              {mode === "admin" ? "click a seat to reserve & view from it" : "click a seat to select & view from it"}
+            </>
+          )}
+          {viewMode === "seatview" && (
+            <>
+              <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">3</span>
+              looking at the screen · move mouse to look around
             </>
           )}
         </div>
       </div>
 
-      {/* part label */}
-      {mode === "partview" && (
+      {(viewMode === "partview" || viewMode === "seatview") && (
         <div className="absolute left-1/2 top-5 z-20 -translate-x-1/2">
           <div className="flex items-center gap-4 rounded-xl border border-[#ffb30033] bg-[#160c0ed6] px-4 py-2.5 backdrop-blur-md">
             <div>
-              <div className="text-[10px] tracking-[2.5px] text-[#8a7060]">PART</div>
-              <div className="text-lg font-bold tracking-wider text-[#ffb300]">{partName}</div>
+              <div className="text-[10px] tracking-[2.5px] text-[#8a7060]">
+                {viewMode === "partview" ? "PART" : "VIEW FROM"}
+              </div>
+              <div className="text-lg font-bold tracking-wider text-[#ffb300]">
+                {viewMode === "partview" ? partName : currentSeatId || "—"}
+              </div>
             </div>
             <button
               onClick={handleBack}
@@ -911,21 +1031,32 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
         </div>
       )}
 
-      {/* bottom bar */}
-      {mode !== "loading" && (
+      {viewMode !== "loading" && (
         <div className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2">
           <div className="flex items-center gap-3.5 rounded-xl border border-[#ffb30029] bg-[#160c0ec7] px-4 py-2.5 text-xs tracking-wider text-[#b09478] backdrop-blur-md">
             <div className={warn ? "text-red-400" : "text-[#ffb300]"}>
-              RESERVED {selectedCount}
+              {mode === "admin" ? "RESERVED" : "SELECTED"} {selectedCount}
               {maxSelect ? ` / ${maxSelect}` : ""}
             </div>
             <div className="flex items-center gap-3.5 border-l border-white/10 pl-3.5">
               <span className="flex items-center gap-1.5">
                 <span className="inline-block h-3 w-3 rounded bg-[#c62828]" /> Available
               </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block h-3 w-3 rounded bg-[#ffb300]" /> Reserved
-              </span>
+              {mode === "admin" && (
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-3 w-3 rounded bg-[#ffb300]" /> Reserved
+                </span>
+              )}
+              {mode === "book" && (
+                <>
+                  <span className="flex items-center gap-1.5">
+                    <span className="inline-block h-3 w-3 rounded bg-[#404048]" /> Reserved
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="inline-block h-3 w-3 rounded bg-[#ffb300]" /> Selected
+                  </span>
+                </>
+              )}
             </div>
             <button
               onClick={onCancel}
@@ -938,13 +1069,12 @@ const SeatPicker3D = ({ initialReserved = [], maxSelect = null, onConfirm, onCan
               disabled={saving}
               className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 disabled:opacity-60"
             >
-              {saving ? "Saving..." : "Save"}
+              {saving ? "Saving..." : mode === "admin" ? "Save" : "Confirm Booking"}
             </button>
           </div>
         </div>
       )}
 
-      {/* tooltip */}
       <div
         ref={tooltipRef}
         className="pointer-events-none fixed left-0 top-0 z-50 -translate-x-1/2 -translate-y-[155%] whitespace-nowrap rounded-md border border-[#ffb30047] bg-[#160c0af5] px-2.5 py-1.5 text-xs font-semibold text-[#ffeccd] opacity-0 transition-opacity duration-100"

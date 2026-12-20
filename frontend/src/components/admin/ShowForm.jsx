@@ -1,11 +1,12 @@
 import { useState } from "react";
+import { ALL_BATCHES } from "../../utils/batch";
 
-const ShowForm = ({ token, movies, onCreated }) => {
+const ShowForm = ({ token, movies, yearCourseCombos = [], onCreated }) => {
   const [form, setForm] = useState({
     movie: "",
     date: "",
     time: "10:00 AM",
-    batch: "Batch A",
+    batch: ALL_BATCHES,
   });
   const [message, setMessage] = useState({ type: "", text: "" });
   const [loading, setLoading] = useState(false);
@@ -28,7 +29,7 @@ const ShowForm = ({ token, movies, onCreated }) => {
       const d = await res.json();
       if (!res.ok) throw new Error(d.message || "Failed to create show");
       setMessage({ type: "success", text: "Show created!" });
-      setForm({ movie: "", date: "", time: "10:00 AM", batch: "Batch A" });
+      setForm({ movie: "", date: "", time: "10:00 AM", batch: ALL_BATCHES });
       onCreated();
     } catch (err) {
       setMessage({ type: "error", text: err.message });
@@ -85,6 +86,7 @@ const ShowForm = ({ token, movies, onCreated }) => {
           required
           className="rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-white outline-none focus:border-sky-500"
         />
+
         <input
           name="time"
           value={form.time}
@@ -93,14 +95,29 @@ const ShowForm = ({ token, movies, onCreated }) => {
           required
           className="rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-white outline-none focus:border-sky-500"
         />
-        <input
-          name="batch"
-          value={form.batch}
-          onChange={handleChange}
-          placeholder="Batch (e.g. Batch A)"
-          required
-          className="rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-white outline-none focus:border-sky-500"
-        />
+
+        <div>
+          <input
+            name="batch"
+            value={form.batch}
+            onChange={handleChange}
+            list="batch-options"
+            placeholder="All Batches or e.g. 2nd Year BCA"
+            required
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-white outline-none focus:border-sky-500"
+          />
+          <datalist id="batch-options">
+            <option value={ALL_BATCHES} />
+            {yearCourseCombos.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          <p className="mt-1 text-xs text-slate-500">
+            Pick an existing student batch, or type a custom one. Use{" "}
+            <span className="text-sky-400">{ALL_BATCHES}</span> to show it to everyone.
+          </p>
+        </div>
+
         <button
           type="submit"
           disabled={loading}
