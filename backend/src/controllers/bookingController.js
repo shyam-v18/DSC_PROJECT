@@ -2,7 +2,7 @@ import Booking from "../models/Booking.js";
 import Show from "../models/Show.js";
 import { VALID_SEAT_SET, sortSeatIds } from "../config/seatLayout.js";
 
-/* ---- Per-role seat limits ---- */
+/* ---- Per-role TOTAL seat limits across all bookings ---- */
 const MAX_SEATS_BY_ROLE = {
   student: 1,
   teacher: 4,
@@ -19,22 +19,34 @@ export const createBooking = async (req, res) => {
     const role = req.user?.role;
     const maxSeats = MAX_SEATS_BY_ROLE[role] ?? 1;
 
-    if (seats.length > maxSeats) {
+    /* ---- NEW: check TOTAL seats the user already has across ALL bookings ---- */
+    const existingBookings = await Booking.find({ user: req.user.id });
+    const existingTotal = existingBookings.reduce(
+      (sum, b) => sum + b.seats.length,
+      0
+    );
+
+    if (existingTotal + seats.length > maxSeats) {
       return res.status(400).json({
-        message: `As a ${role}, you can book at most ${maxSeats} seat${
-          maxSeats > 1 ? "s" : ""
-        } per booking`,
+        message:
+          `As a ${role}, you can book at most ${maxSeats} seat${
+            maxSeats > 1 ? "s" : ""
+          } total. You already have ${existingTotal} booked — cancel your existing booking first.`,
+        currentTotal: existingTotal,
+        limit: maxSeats,
       });
     }
 
     const invalid = seats.filter((s) => !VALID_SEAT_SET.has(s));
     if (invalid.length > 0) {
-      return res.status(400).json({ message: `Invalid seat IDs: ${invalid.join(", ")}` });
+      return res
+        .status(400)
+        .json({ message: `Invalid seat IDs: ${invalid.join(", ")}` });
     }
 
     const sortedSeats = sortSeatIds(seats);
 
-    // Atomic: only update if NONE of the requested seats are already reserved
+    // Atomic: only reserve if NONE of the seats are already taken
     const show = await Show.findOneAndUpdate(
       { _id: showId, reservedSeats: { $nin: sortedSeats } },
       { $push: { reservedSeats: { $each: sortedSeats } } },
