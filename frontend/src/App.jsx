@@ -1,4 +1,4 @@
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Outlet } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
@@ -10,13 +10,23 @@ import BookingPage from "./pages/BookingPage";
 import MyBookings from "./pages/MyBookings";
 import ProtectedRoute from "./components/ProtectedRoute";
 
+// Home stays mounted underneath, so Login and Signup pop up over the landing page
+const LandingLayout = () => (
+  <>
+    <Home />
+    <Outlet />
+  </>
+);
+
 const App = () => (
   <>
     <Navbar />
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/signup" element={<Signup />} />
+      <Route element={<LandingLayout />}>
+        <Route path="/" element={null} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+      </Route>
 
       <Route
         path="/student/dashboard"

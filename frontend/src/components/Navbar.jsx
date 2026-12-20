@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const Navbar = () => {
@@ -20,62 +20,33 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="bg-slate-900 text-white shadow-lg">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-        <Link to="/" className="text-2xl font-bold">
-          🎬 CineBook
+    // h-18 (4.5rem) is deliberate: Home and the auth popup size themselves around 4.5rem
+    <nav className="sticky top-0 z-50 h-18 border-b border-line bg-ink/85 backdrop-blur">
+      <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4">
+        <Link to="/" className="font-display text-2xl font-extrabold tracking-tight">
+          DS<span className="text-marquee">C</span>
         </Link>
 
-        <div className="flex items-center gap-3">
-          <Link to="/" className="text-sm hover:text-sky-400 transition">
-            Home
-          </Link>
+        <div className="flex items-center gap-4 sm:gap-6">
+          <NavLink to="/" end className="nav-link hidden sm:inline">Home</NavLink>
 
           {canBook && (
-            <Link
-              to="/my-bookings"
-              className="text-sm hover:text-sky-400 transition"
-            >
-              My Bookings
-            </Link>
+            <NavLink to="/my-bookings" className="nav-link">My Bookings</NavLink>
           )}
 
           {!user ? (
-            <>
-              <Link
-                to="/login"
-                className="rounded-lg border border-sky-500 px-4 py-2 text-sm font-medium text-sky-400 hover:bg-sky-500 hover:text-white transition"
-              >
-                Login
-              </Link>
-              <Link
-                to="/signup"
-                className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600 transition"
-              >
-                Signup
-              </Link>
-            </>
+            <div className="flex items-center gap-2">
+              <Link to="/login" className="btn btn-ghost btn-sm">Log in</Link>
+              <Link to="/signup" className="btn btn-primary btn-sm">Sign up</Link>
+            </div>
           ) : (
-            <>
-              <Link
-                to={dashboardPath}
-                className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 transition"
-              >
-                Dashboard
-              </Link>
-              <span className="hidden sm:inline text-sm text-slate-300">
-                Hi, {user.name}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <NavLink to={dashboardPath} className="nav-link">Dashboard</NavLink>
+              <span className="chip hidden capitalize sm:inline-flex" title={`Signed in as ${user.name}`}>
+                {user.name} · {user.role}
               </span>
-              <span className="rounded-full bg-sky-500/20 px-3 py-1 text-xs font-semibold capitalize text-sky-400">
-                {user.role}
-              </span>
-              <button
-                onClick={handleLogout}
-                className="rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 transition"
-              >
-                Logout
-              </button>
-            </>
+              <button onClick={handleLogout} className="btn btn-ghost btn-sm">Log out</button>
+            </div>
           )}
         </div>
       </div>

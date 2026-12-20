@@ -15,7 +15,7 @@ const Login = () => {
       action="Log in"
       busyText="Logging in..."
       onSubmit={() => login(form.email, form.password)}
-            footer={<>New here? <Link to="/signup" className="font-semibold text-marquee">Create account</Link></>}
+      footer={<>New here? <Link to="/signup" className="font-semibold text-marquee">Create account</Link></>}
     >
       <Field label="Email" type="email" name="email" value={form.email} onChange={change} autoComplete="email" />
       <Field label="Password" type="password" name="password" value={form.password} onChange={change} autoComplete="current-password" />

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { Tape, HowItWorks, SeatDemo, Features, FinalCta, Footer } from "../components/LandingSections";
 
 const PAPER = [246, 241, 233];
 const AMBER = [255, 194, 71];
@@ -15,7 +16,7 @@ const Home = () => {
     const ctx = canvas.getContext("2d");
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const mouse = { x: -9999, y: -9999 };
-    let w, h, particles = [], frame = 0, raf, cancelled = false;
+    let w, h, particles = [], frame = 0, raf, cancelled = false, visible = true;
 
     // Draw "DSC" on a hidden canvas, then turn its pixels into particles
     const build = () => {
@@ -58,6 +59,8 @@ const Home = () => {
     };
 
     const tick = () => {
+      raf = requestAnimationFrame(tick);
+      if (!visible) return;
       frame++;
       // Translucent black instead of a full clear leaves motion trails
       ctx.fillStyle = "rgba(0,0,0,0.28)";
@@ -101,8 +104,15 @@ const Home = () => {
         ctx.fillStyle = `rgb(${r | 0},${gr | 0},${b | 0})`;
         ctx.fillRect(p.x, p.y, p.s, p.s);
       }
-      raf = requestAnimationFrame(tick);
     };
+
+    // Only rebuild when the size really changed (mobile URL bars fire resize while scrolling)
+    const onResize = () => {
+      if (canvas.clientWidth !== w || canvas.clientHeight !== h) build();
+    };
+    // Stop drawing while the hero is scrolled out of view
+    const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
+    io.observe(canvas);
 
     const rect = () => canvas.getBoundingClientRect();
     const onMove = (e) => {
@@ -136,45 +146,94 @@ const Home = () => {
     canvas.addEventListener("pointermove", onMove);
     canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("pointerdown", onDown);
-    window.addEventListener("resize", build);
+    window.addEventListener("resize", onResize);
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
+      io.disconnect();
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("resize", build);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 
+  // Thin amber bar under the navbar that fills as you scroll
+  const barRef = useRef(null);
+  useEffect(() => {
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const p = max > 0 ? window.scrollY / max : 0;
+      if (barRef.current) barRef.current.style.transform = `scaleX(${p})`;
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const scrollDown = () => document.getElementById("how")?.scrollIntoView({ behavior: "smooth" });
+
   return (
-    <main className="relative h-[calc(100vh-4.5rem)] overflow-hidden bg-black">
-      <h1 className="sr-only">DSC</h1>
-      <canvas ref={canvasRef} className="absolute inset-0 size-full" aria-hidden="true" />
+    <>
+      <div
+        ref={barRef}
+        className="pointer-events-none fixed inset-x-0 top-18 z-30 h-0.5 origin-left bg-marquee"
+        style={{ transform: "scaleX(0)" }}
+        aria-hidden="true"
+      />
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-10 px-5 text-center">
-        {user && (
-          <p className="rise mb-2 text-xl font-semibold" style={{ "--d": "2.6s" }}>
-            Welcome back, {user.name}.
-          </p>
-        )}
-        <p className="rise mx-auto max-w-md text-lg text-muted" style={{ "--d": "2.8s" }}>
-          Find a movie, pick your showtime and reserve your seat in seconds.
-        </p>
+      <main className="overflow-x-clip">
+        {/* ---------------- Hero ---------------- */}
+        <section className="relative h-[calc(100svh-4.5rem)] min-h-[34rem] overflow-hidden bg-black">
+          <h1 className="sr-only">DSC</h1>
+          <canvas ref={canvasRef} className="absolute inset-0 size-full" aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-56 bg-gradient-to-b from-transparent to-ink" />
 
-        {!user && (
-          <div className="rise pointer-events-auto mt-6 flex flex-wrap justify-center gap-3" style={{ "--d": "3.1s" }}>
-            <Link to="/signup" className="btn btn-primary">Create account</Link>
-            <Link to="/login" className="btn btn-ghost">Log in</Link>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-6 text-center">
+            {user && (
+              <p className="rise mb-2 text-xl font-semibold" style={{ "--d": "2.6s" }}>
+                Welcome back, {user.name}.
+              </p>
+            )}
+            <p className="rise mx-auto max-w-md text-lg text-muted" style={{ "--d": "2.8s" }}>
+              Find a movie, pick your showtime and reserve your seat in seconds.
+            </p>
+
+            {!user && (
+              <div className="rise pointer-events-auto mt-6 flex flex-wrap justify-center gap-3" style={{ "--d": "3.1s" }}>
+                <Link to="/signup" className="btn btn-primary">Create account</Link>
+                <Link to="/login" className="btn btn-ghost">Log in</Link>
+              </div>
+            )}
+
+            <p className="rise mt-5 text-xs text-muted/70" style={{ "--d": "3.4s" }}>
+              Move your cursor over the title. Click to scatter it.
+            </p>
+
+            <button
+              type="button"
+              onClick={scrollDown}
+              className="rise pointer-events-auto mx-auto mt-4 flex flex-col items-center gap-1 text-xs font-semibold uppercase tracking-[0.3em] text-muted transition hover:text-marquee"
+              style={{ "--d": "3.7s" }}
+            >
+              Scroll
+              <svg viewBox="0 0 24 24" className="scroll-cue size-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
           </div>
-        )}
+        </section>
 
-        <p className="rise mt-6 text-xs text-muted/70" style={{ "--d": "3.4s" }}>
-          Move your cursor over the title. Click to scatter it.
-        </p>
-      </div>
-    </main>
+        <Tape />
+        <HowItWorks />
+        <SeatDemo />
+        <Features />
+        <FinalCta />
+      </main>
+
+      <Footer />
+    </>
   );
 };
 
