@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import MovieForm from "../components/admin/MovieForm";
 import ShowForm from "../components/admin/ShowForm";
 import SeatPicker3D from "../components/admin/SeatPicker3D";
+import { formatAudience } from "../utils/audience";
 
 const AdminDashboard = () => {
   const { user } = useAuth();
@@ -11,7 +12,7 @@ const AdminDashboard = () => {
   const [shows, setShows] = useState([]);
   const [stats, setStats] = useState(null);
   const [totalSeats, setTotalSeats] = useState(0);
-  const [yearCourseCombos, setYearCourseCombos] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [selectedShow, setSelectedShow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState(null);
@@ -35,7 +36,7 @@ const AdminDashboard = () => {
       const moviesData = await moviesRes.json();
       const showsData = await showsRes.json();
       setStats(dashData.stats);
-      setYearCourseCombos(dashData.yearCourseCombos || []);
+      setCourses(dashData.courses || []);
       setTotalSeats(showsData.totalSeats || 0);
       setMovies(moviesData.movies || []);
       setShows(showsData.shows || []);
@@ -54,10 +55,7 @@ const AdminDashboard = () => {
       `http://localhost:5000/api/shows/${selectedShow._id}/seats`,
       {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ reservedSeats: seatIds }),
       }
     );
@@ -74,7 +72,7 @@ const AdminDashboard = () => {
     const title = show.movie?.title || "this show";
     const dateLabel = new Date(show.date).toLocaleDateString();
     const confirmed = window.confirm(
-      `Delete show "${title}" on ${dateLabel} at ${show.time} (${show.batch})?\n\nThis cannot be undone.`
+      `Delete show "${title}" on ${dateLabel} at ${show.time} (${formatAudience(show)})?\n\nThis cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -171,12 +169,7 @@ const AdminDashboard = () => {
 
         {activeTab === "shows" && (
           <div className="mt-6 space-y-8">
-            <ShowForm
-              token={token}
-              movies={movies}
-              yearCourseCombos={yearCourseCombos}
-              onCreated={loadAll}
-            />
+            <ShowForm token={token} movies={movies} courses={courses} onCreated={loadAll} />
             <div>
               <h2 className="text-xl font-semibold text-sky-400">🎭 All Shows</h2>
               {shows.length === 0 ? (
@@ -191,7 +184,10 @@ const AdminDashboard = () => {
                             {show.movie?.title || "Unknown Movie"}
                           </h3>
                           <p className="mt-1 text-sm text-slate-400">
-                            📅 {new Date(show.date).toLocaleDateString()} · 🕒 {show.time} · 🏷️ {show.batch}
+                            📅 {new Date(show.date).toLocaleDateString()} · 🕒 {show.time}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-300">
+                            🎯 <span className="font-semibold text-emerald-400">{formatAudience(show)}</span>
                           </p>
                           <p className="mt-1 text-sm text-slate-300">
                             🪑 {show.reservedSeats.length} reserved

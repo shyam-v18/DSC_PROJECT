@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { formatAudience } from "../utils/audience";
 
 const TeacherDashboard = () => {
   const { user } = useAuth();
@@ -36,26 +37,19 @@ const TeacherDashboard = () => {
         <h1 className="text-3xl font-bold">👨‍🏫 Teacher Dashboard</h1>
         <p className="mt-2 text-slate-400">Welcome, {user?.name}</p>
 
-        {/* ---- Booking limit banner ---- */}
         <div
           className={`mt-6 rounded-xl border p-4 ${
-            atLimit
-              ? "border-amber-500/40 bg-amber-500/10"
-              : "border-slate-800 bg-slate-900"
+            atLimit ? "border-amber-500/40 bg-amber-500/10" : "border-slate-800 bg-slate-900"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm text-slate-400">Your ticket quota</p>
               <p className="mt-1 text-lg font-semibold text-white">
-                <span className={atLimit ? "text-amber-400" : "text-emerald-400"}>
-                  {bookedSeats}
-                </span>{" "}
-                / {seatLimit} seat{seatLimit > 1 ? "s" : ""} booked
+                <span className={atLimit ? "text-amber-400" : "text-emerald-400"}>{bookedSeats}</span>
+                {" "}/ {seatLimit} seat{seatLimit > 1 ? "s" : ""} booked
                 {!atLimit && (
-                  <span className="ml-2 text-sm font-normal text-slate-400">
-                    ({remaining} remaining)
-                  </span>
+                  <span className="ml-2 text-sm font-normal text-slate-400">({remaining} remaining)</span>
                 )}
               </p>
             </div>
@@ -78,7 +72,7 @@ const TeacherDashboard = () => {
         {loading ? (
           <p className="mt-8 text-slate-400">Loading shows...</p>
         ) : shows.length === 0 ? (
-          <p className="mt-8 text-slate-400">No shows available yet.</p>
+          <p className="mt-8 text-slate-400">No teacher shows available yet.</p>
         ) : (
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {shows.map((show) => {
@@ -87,20 +81,11 @@ const TeacherDashboard = () => {
               const disabled = soldOut || atLimit;
 
               return (
-                <div
-                  key={show._id}
-                  className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900"
-                >
+                <div key={show._id} className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
                   {show.movie?.posterUrl ? (
-                    <img
-                      src={show.movie.posterUrl}
-                      alt={show.movie.title}
-                      className="h-40 w-full object-cover"
-                    />
+                    <img src={show.movie.posterUrl} alt={show.movie.title} className="h-40 w-full object-cover" />
                   ) : (
-                    <div className="flex h-40 items-center justify-center bg-slate-800 text-slate-500">
-                      No Poster
-                    </div>
+                    <div className="flex h-40 items-center justify-center bg-slate-800 text-slate-500">No Poster</div>
                   )}
                   <div className="p-5">
                     <h2 className="text-lg font-semibold text-amber-400">
@@ -109,17 +94,10 @@ const TeacherDashboard = () => {
                     <p className="mt-2 text-sm text-slate-300">
                       📅 {new Date(show.date).toLocaleDateString()} · 🕒 {show.time}
                     </p>
-                    <p className="text-sm text-slate-300">🏷️ {show.batch}</p>
+                    <p className="text-sm text-slate-300">🎯 {formatAudience(show)}</p>
                     <p className="mt-1 text-sm text-slate-300">
-                      🪑{" "}
-                      <span
-                        className={
-                          soldOut ? "text-red-400" : "text-emerald-400"
-                        }
-                      >
-                        {available}
-                      </span>{" "}
-                      available{totalSeats ? ` / ${totalSeats}` : ""}
+                      🪑 <span className={soldOut ? "text-red-400" : "text-emerald-400"}>{available}</span> available
+                      {totalSeats ? ` / ${totalSeats}` : ""}
                     </p>
                     <button
                       onClick={() => navigate(`/booking/${show._id}`)}

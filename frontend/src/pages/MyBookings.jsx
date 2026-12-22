@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { formatAudience } from "../utils/audience";
 
 const MyBookings = () => {
   const { user } = useAuth();
@@ -24,9 +25,7 @@ const MyBookings = () => {
     }
   };
 
-  useEffect(() => {
-    loadBookings();
-  }, []);
+  useEffect(() => { loadBookings(); }, []);
 
   const handleCancel = async (booking) => {
     const title = booking.show?.movie?.title || "this show";
@@ -52,11 +51,9 @@ const MyBookings = () => {
     }
   };
 
-  if (loading)
-    return <div className="p-10 text-center text-slate-400">Loading...</div>;
+  if (loading) return <div className="p-10 text-center text-slate-400">Loading...</div>;
 
-  const dashboardPath =
-    user?.role === "teacher" ? "/teacher/dashboard" : "/student/dashboard";
+  const dashboardPath = user?.role === "teacher" ? "/teacher/dashboard" : "/student/dashboard";
 
   return (
     <div className="min-h-screen bg-slate-950 px-4 py-10 text-white">
@@ -77,24 +74,20 @@ const MyBookings = () => {
         ) : (
           <div className="mt-8 space-y-4">
             {bookings.map((b) => (
-              <div
-                key={b._id}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-5"
-              >
+              <div key={b._id} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h2 className="text-lg font-semibold text-sky-400">
                       {b.show?.movie?.title || "Unknown Movie"}
                     </h2>
                     <p className="mt-1 text-sm text-slate-400">
-                      📅 {b.show ? new Date(b.show.date).toLocaleDateString() : "—"} · 🕒{" "}
-                      {b.show?.time} · 🏷️ {b.show?.batch}
+                      📅 {b.show ? new Date(b.show.date).toLocaleDateString() : "—"} · 🕒 {b.show?.time}
                     </p>
+                    {b.show && (
+                      <p className="mt-1 text-sm text-slate-400">🎯 {formatAudience(b.show)}</p>
+                    )}
                     <p className="mt-2 text-sm text-slate-300">
-                      🪑 Seats:{" "}
-                      <span className="font-semibold text-emerald-400">
-                        {b.seats.join(", ")}
-                      </span>
+                      🪑 Seats: <span className="font-semibold text-emerald-400">{b.seats.join(", ")}</span>
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
                       Booked on {new Date(b.createdAt).toLocaleString()}
