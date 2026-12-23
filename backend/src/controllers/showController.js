@@ -2,6 +2,8 @@ import Show from "../models/Show.js";
 import Booking from "../models/Booking.js";
 import Movie from "../models/Movie.js";
 import { VALID_SEAT_SET, TOTAL_SEATS, sortSeatIds } from "../config/seatLayout.js";
+import { sendShowNotification } from "./pushController.js";
+
 
 const VALID_AUDIENCES = ["boys", "girls", "teachers"];
 
@@ -57,7 +59,9 @@ export const createShow = async (req, res) => {
     });
 
     const populated = await show.populate("movie", "title posterUrl trailerUrl");
-    res.status(201).json({ message: "Show created", show: populated, totalSeats: TOTAL_SEATS });
+    sendShowNotification(show, populated.movie.title).catch(console.error);
+
+res.status(201).json({ message: "Show created", show: populated });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }

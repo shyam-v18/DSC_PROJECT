@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { formatAudience } from "../utils/audience";
+import NotificationToggle from "../components/NotificationToggle";
 
 const TeacherDashboard = () => {
   const { user } = useAuth();
@@ -36,7 +37,9 @@ const TeacherDashboard = () => {
       <div className="mx-auto max-w-6xl">
         <h1 className="text-3xl font-bold">👨‍🏫 Teacher Dashboard</h1>
         <p className="mt-2 text-slate-400">Welcome, {user?.name}</p>
-
+        <div className="mt-4">
+  <NotificationToggle />
+</div>
         <div
           className={`mt-6 rounded-xl border p-4 ${
             atLimit ? "border-amber-500/40 bg-amber-500/10" : "border-slate-800 bg-slate-900"
