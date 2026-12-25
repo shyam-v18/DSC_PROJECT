@@ -35,7 +35,7 @@ button:focus-visible{outline:2px solid var(--brass);outline-offset:3px}
 <div id="panel" class="card" hidden><span id="title"></span><button id="back">Back</button></div>
 <div id="bar" class="card" aria-live="polite"></div>
 <div id="tip" hidden></div>
-
+ 
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
 </script>
@@ -44,12 +44,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-
+ 
 const $ = id => document.getElementById(id);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const LAYERS = ['Stalls', 'Mezzanine', 'Balcony'], BLOCKS = ['Left', 'Center', 'Right'];
 const MAX = 6, DEPTH = 0.92, PX = 0.54 / 24, SCREEN = V(0, 6.2, -6.5);
-
+ 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -63,7 +63,7 @@ key.position.set(-10, 26, 20);
 const glow = new THREE.PointLight(0xffc9a0, 220, 60, 2);
 glow.position.set(0, 6.2, -5);
 scene.add(key, glow);
-
+ 
 const mat = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
 function add(geo, material, x, y, z) {
   const m = new THREE.Mesh(geo, material);
@@ -72,7 +72,7 @@ function add(geo, material, x, y, z) {
   return m;
 }
 const box = (w, h, d, material, x, y, z) => add(new THREE.BoxGeometry(w, h, d), material, x, y, z);
-
+ 
 /* Procedural surface textures */
 function grain(base, speck, rx, ry, extra) {
   const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
@@ -91,45 +91,38 @@ const carpet = (rx, ry) => grain('#2a0f18', '#4a1c28', rx, ry, x => {
   x.fillStyle = '#8a6434';
   for (const [a, b] of [[64, 64], [192, 192]]) x.fillRect(a, b, 6, 6);
 });
-
-/* Screen picture */
+ 
+/* Screen with a painted sunset */
 const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 388 });
 const g = canvas.getContext('2d');
 const picture = new THREE.CanvasTexture(canvas);
 picture.colorSpace = THREE.SRGBColorSpace;
-let photo = null; // the viewer's own image, if chosen
-function paint() {
-  g.fillStyle = '#050505'; g.fillRect(0, 0, 1024, 388);
-  if (photo) { // fit the whole image on the screen without cropping
-    const k = Math.min(1024 / photo.width, 388 / photo.height), w = photo.width * k, h = photo.height * k;
-    g.drawImage(photo, (1024 - w) / 2, (388 - h) / 2, w, h);
+const SCREEN_IMAGE = 'cinema.png'; // put your image file name here, for example 'meme.jpg'
+const AREA = { x: 210, y: 24, w: 604, h: 340 }; // the projected rectangle on the screen
+function paint(img) {
+  g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 388); // black screen
+  g.save();
+  g.beginPath(); g.arc(512, 194, 180, 0, Math.PI * 2); g.clip(); // the projector circle
+  if (img) { // fill the circle without stretching the image
+    const k = Math.max(360 / img.width, 360 / img.height), w = img.width * k, h = img.height * k;
+    g.drawImage(img, 512 - w / 2, 194 - h / 2, w, h);
   } else {
-    for (const x of [180, 512, 844]) { // black-and-white spotlights
-      const beam = g.createRadialGradient(x, 0, 10, x, 120, 330);
-      beam.addColorStop(0, '#ffffffaa'); beam.addColorStop(1, '#ffffff00');
-      g.fillStyle = beam; g.fillRect(0, 0, 1024, 388);
-    }
-    g.textAlign = 'center'; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 8;
-    g.font = '900 108px Impact, Haettenschweiler, sans-serif';
-    g.strokeText('ABSOLUTE CINEMA', 512, 340, 960);
-    g.fillText('ABSOLUTE CINEMA', 512, 340, 960);
+    const spot = g.createRadialGradient(512, 194, 10, 512, 194, 180);
+    spot.addColorStop(0, '#ffffff'); spot.addColorStop(1, '#8fa6bd');
+    g.fillStyle = spot; g.fillRect(0, 0, 1024, 388);
   }
+  g.restore();
   picture.needsUpdate = true;
 }
 paint();
-const chooser = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
-const choose = Object.assign(document.createElement('button'), { textContent: 'Add screen image' });
-choose.style.cssText = 'position:fixed;right:18px;top:calc(18px + env(safe-area-inset-top,0px))';
-choose.onclick = () => chooser.click();
-chooser.onchange = async () => {
-  if (!chooser.files[0]) return;
-  try { photo = await createImageBitmap(chooser.files[0]); paint(); }
-  catch { choose.textContent = 'Could not read that image. Try another'; }
-};
-document.body.append(choose, chooser);
+if (SCREEN_IMAGE) {
+  const img = new Image();
+  img.onload = () => paint(img);
+  img.src = SCREEN_IMAGE;
+}
 add(new THREE.PlaneGeometry(19, 7.2), new THREE.MeshBasicMaterial({ map: picture }), 0, 6.2, -6.5);
-
-/* Room, curtains, rail */
+ 
+/* Room, curtains, brass rail */
 const wall = mat(0x0e1116, { roughness: 0.8 });
 box(29, 14, 0.4, wall, 0, 6, -8.5);
 for (const s of [-1, 1]) {
@@ -150,8 +143,10 @@ drape(3.4, 11.2, 6, 11.2, 5.6, -6);
 drape(26, 1.4, 26, 0, 10.9, -5.7);
 const brass = new THREE.MeshBasicMaterial({ color: 0x9fdcff });
 box(26, 0.09, 0.09, brass, 0, 11.65, -5.6);
-
-/* Exit signs and ceiling */
+ 
+/* Wall panels, wood slats, speakers, exit signs, ceiling */
+const fabric = grain('#3a1622', '#4b2030', 2, 4);
+const wood = grain('#4a2b1a', '#5c3721', 1, 4);
 const black = mat(0x0b0b0d, { roughness: 0.5 });
 const warm = new THREE.MeshBasicMaterial({ color: 0xffc47a });
 const sign = Object.assign(document.createElement('canvas'), { width: 128, height: 48 });
@@ -160,17 +155,19 @@ sx.fillStyle = '#0c7a3d'; sx.fillRect(0, 0, 128, 48);
 sx.fillStyle = '#fff'; sx.font = 'bold 30px sans-serif'; sx.textAlign = 'center'; sx.fillText('EXIT', 64, 35);
 const exit = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sign) });
 for (const s of [-1, 1]) {
+  for (let z = -4; z < 30; z += 6) {
+  }
   box(0.1, 3, 1.8, black, s * 13.55, 1.5, -2);
   add(new THREE.PlaneGeometry(1.2, 0.45), exit, s * 13.45, 3.4, -2).rotation.y = -s * Math.PI / 2;
 }
-/* The ceiling faces down */
+/* The ceiling faces down, so the overhead view can see through it */
 add(new THREE.PlaneGeometry(28, 40), grain('#150c11', '#20121a', 8, 10), 0, 12.5, 11).rotation.x = Math.PI / 2;
 for (let x = -9; x <= 9; x += 6)
   for (let z = 0; z <= 28; z += 7)
     add(new THREE.CircleGeometry(0.18, 16), warm, x, 12.45, z).rotation.x = Math.PI / 2;
-
+ 
 box(29, 14, 0.4, wall, 0, 6, 31.2); // back wall closes the room
-
+ 
 /* Seat geometry */
 function piece(w, h, d, x, y, z) {
   const geo = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.45);
@@ -185,7 +182,7 @@ const seatGeo = mergeGeometries([
 const red = mat(0xb3173a, { roughness: 0.4 });
 const gold = mat(0xffb300, { emissive: 0x9a6200 });
 const hot = mat(0xff7a5c, { emissive: 0x8a2a1a });
-
+ 
 /* Rows, listed from the screen backwards */
 const std = id => ({ id, sec: [9, 10, 9] });
 const rows = [
@@ -197,7 +194,7 @@ const rows = [
   ...'VWXYZ'.split('').map(std),
   ...['WW', 'XX', 'YY', 'ZZ'].map(std)
 ].reverse();
-
+ 
 const seats = [];
 rows.forEach((row, r) => {
   const layer = Math.floor(r / 10), y = layer, z = r * DEPTH;
@@ -215,7 +212,7 @@ rows.forEach((row, r) => {
     cursor += widths[s] + (s < last ? [24, 52][s] : 0);
   });
 });
-
+ 
 /* Tiers with lit edges */
 const tier = carpet(12, 6);
 for (let L = 1; L < 3; L++) {
@@ -223,7 +220,7 @@ for (let L = 1; L < 3; L++) {
   box(23, L, 9.2 + 0.1, tier, 0, L / 2 - 0.01, z0 + 4.65);
   box(23, 0.05, 0.05, brass, 0, L - 0.04, z0 - 0.03);
 }
-
+ 
 /* Aisle step lights */
 rows.forEach((row, r) => {
   const line = seats.filter(m => m.position.z === r * DEPTH).sort((a, b) => a.position.x - b.position.x);
@@ -234,14 +231,14 @@ rows.forEach((row, r) => {
 });
 const lights = scene.children.filter(o => o.isHemisphereLight || o.isDirectionalLight);
 lights.forEach(l => l.userData.full = l.intensity);
-
+ 
 /* Section outlines */
 const outlines = {};
 for (const id of new Set(seats.map(m => m.userData.part))) {
   const b = new THREE.Box3();
   seats.filter(m => m.userData.part === id).forEach(m => b.expandByPoint(m.position));
   const [x0, x1, z0, z1, y] = [b.min.x - 0.4, b.max.x + 0.4, b.min.z - 0.45, b.max.z + 0.45, b.min.y + 0.04];
-  // Lit border strips, corner diamonds and a soft floor tint
+  // Lit border strips, brass corner posts and a soft floor tint
   const strip = new THREE.MeshBasicMaterial({ color: 0x35617c });
   const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const c = 0.55;
@@ -257,7 +254,7 @@ for (const id of new Set(seats.map(m => m.userData.part))) {
   add(new THREE.PlaneGeometry(w, d), fill, cx, y - 0.01, cz).rotation.x = -Math.PI / 2;
   outlines[id] = { material: strip, fill };
 }
-
+ 
 /* Modern hall: mirror walls, black frames, LED lines */
 const led = new THREE.MeshBasicMaterial({ color: 0x9fdcff });
 for (const s of [-1, 1]) {
@@ -269,7 +266,7 @@ for (const s of [-1, 1]) {
   for (let z = -4.2; z < 30; z += 7.6) box(0.12, 9.6, 0.05, led, s * 13.58, 5.3, z);
   for (const y of [0.3, 10.3]) box(0.14, 0.09, 38, led, s * 13.6, y, 11);
 }
-
+ 
 /* Raised stage with steps, and a framed screen mounted on it */
 const stage = mat(0x3a4150, { roughness: 0.35, metalness: 0.3 });
 box(25, 2.2, 5.6, stage, 0, 1.1, -5.5);                 // podium, front edge at z = -2.7
@@ -282,34 +279,41 @@ box(19.6, 7.8, 0.12, black, 0, 6.2, -6.72);             // screen frame
 box(19.6, 0.06, 0.06, led, 0, 10.12, -6.6);
 for (const x of [-9.8, 9.8]) box(0.06, 7.8, 0.06, led, x, 6.2, -6.6);
 box(19.6, 0.22, 0.6, black, 0, 2.3, -6.4);              // base the screen rests on
-
+ 
 /* Projector beam, screen halo, dust */
-const haze = opacity => new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity,
-  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-const from = V(0, 9.5, 29.5), dir = from.clone().sub(SCREEN);
-const beam = add(new THREE.ConeGeometry(4, dir.length(), 32, 1, true), haze(0.03), 0, 0, 0);
-beam.position.copy(from).add(SCREEN).multiplyScalar(0.5);
-beam.quaternion.setFromUnitVectors(V(0, 1, 0), dir.normalize());
-add(new THREE.PlaneGeometry(26, 10), haze(0.07), 0, 6.2, -6.6);
+/* Projector on the back wall, with a beam that lands exactly on the screen */
+const lens = [0, 9.5, 30.6];
+const edge = Array.from({ length: 48 }, (_, i) => { // 3.34 matches the circle on the screen
+  const t = i / 48 * Math.PI * 2;
+  return [Math.cos(t) * 3.34, 6.2 + Math.sin(t) * 3.34, -6.45];
+});
+const cone = new THREE.BufferGeometry().setFromPoints(
+  edge.flatMap((c, i) => [V(...lens), V(...c), V(...edge[(i + 1) % edge.length])]));
+add(cone, new THREE.MeshBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.07,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), 0, 0, 0);
+box(0.9, 0.55, 0.5, black, 0, 9.5, 30.85);
+add(new THREE.CircleGeometry(0.16, 20), new THREE.MeshBasicMaterial({ color: 0xe6f4ff }), ...lens).rotation.y = Math.PI;
+ 
 const motes = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 320 }, () =>
   V((Math.random() - 0.5) * 24, Math.random() * 11, Math.random() * 36 - 6)));
 const dust = new THREE.Points(motes, new THREE.PointsMaterial({ color: 0xf0d0b0, size: 0.045, transparent: true, opacity: 0.5, depthWrite: false }));
 scene.add(dust);
-
+ 
 /* Mouse parallax */
 const mouse = new THREE.Vector2(), drift = new THREE.Vector2();
 addEventListener('pointermove', e => mouse.set(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1));
-
+ 
 /* State and camera */
 let mode = 'overview', part = null, hover = null, flight = null, view = null;
 const picked = new Map();
+const target = V(0, 1.5, 10.5);
 const overview = () => V(0, 11.8, 30.6);
 const aim = V(0, -3, 10.6);
 // Wider lens on narrow screens, since the camera cannot back through the wall
 const wide = () => Math.min(100, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(0.655) * Math.max(1, 1.3 / camera.aspect))));
 const look = aim.clone();
 const name = p => { const [l, b] = p.split('-'); return LAYERS[l] + ', ' + BLOCKS[b].toLowerCase(); };
-
+ 
 function ui() {
   $('hint').textContent = { overview: 'Pick a section', partview: 'Choose your seat', seatview: 'This is your view' }[mode];
   $('panel').hidden = mode === 'overview';
@@ -344,7 +348,7 @@ function toPart(p) {
   const c = own.getCenter(V(0, 0, 0));
   fly(V(c.x, c.y + 9, Math.max(-4.6, c.z - 7.5)), V(c.x, c.y + 0.5, c.z), 60, 'partview');
 }
-
+ 
 /* Input */
 const ray = new THREE.Raycaster();
 function pick(e) {
@@ -377,7 +381,7 @@ renderer.domElement.addEventListener('click', e => {
 const goBack = () => mode === 'seatview' ? toPart(part) : mode === 'partview' && toOverview();
 $('back').onclick = goBack;
 addEventListener('keydown', e => e.key === 'Escape' && goBack());
-
+ 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -391,7 +395,7 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 ui();
-
+ 
 seats.forEach(m => m.scale.setScalar(0.01));
 const born = performance.now();
 setTimeout(() => $('loader').classList.add('done'), 500);
@@ -422,3 +426,4 @@ renderer.setAnimationLoop(now => {
 </script>
 </body>
 </html>
+ 
