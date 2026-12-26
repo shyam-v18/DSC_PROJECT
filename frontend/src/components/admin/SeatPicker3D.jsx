@@ -1,87 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { Reflector } from "three/addons/objects/Reflector.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-/* =========================================================
-   CONFIG
-   ========================================================= */
-const SEAT_W = 0.54;
-const ROW_DEPTH = 0.92;
-const TIER_RISE = 1.0;
-const ROWS_PER_LAYER = 10;
-const SCREEN_Z = -6.5;
-const SCREEN_W = 19;
-const SCREEN_H = 7.2;
-const SCREEN_BOTTOM = 3.0; // ⬆ raised from 1.15
-const SCREEN_CENTER = new THREE.Vector3(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z);
-const OVERVIEW_POS = new THREE.Vector3(0, 25, 42);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 1.5, 10.5);
-const LAYER_NAMES = ["Stalls", "Mezzanine", "Balcony"];
-const BLOCK_NAMES = ["Left", "Center", "Right"];
+/* ========================================================
+   CONSTANTS
+   ======================================================== */
+const LAYERS = ["Stalls", "Mezzanine", "Balcony"];
+const BLOCKS = ["Left", "Center", "Right"];
+const DEPTH = 0.92;
+const PX = 0.54 / 24;
+const SCREEN = new THREE.Vector3(0, 6.2, -6.5);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-const ROW_DEFS = [
-  { id: "A", sections: [31], parts: [10, 11, 10], stretch: false },
-  ...["B", "C", "D", "E", "F", "G", "H", "I"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
-  { id: "J", sections: [10], parts: [0, 10, 0], wrapperShift: -22 },
-  ...["K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
-  { id: "U", sections: [7, 10, 7], parts: [7, 10, 7] },
-  ...["V", "W", "X", "Y", "Z"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
-  ...["WW", "XX", "YY", "ZZ"].map((id) => ({ id, sections: [9, 10, 9], parts: [9, 10, 9] })),
+const std = (id) => ({ id, sec: [9, 10, 9] });
+const ROWS_DEF = [
+  { id: "A", sec: [31], parts: [10, 11, 10], flat: true },
+  ..."BCDEFGHI".split("").map(std),
+  { id: "J", sec: [10], parts: [0, 10, 0], shift: -22 },
+  ..."KLMNOPQRST".split("").map(std),
+  { id: "U", sec: [7, 10, 7] },
+  ..."VWXYZ".split("").map(std),
+  ...["WW", "XX", "YY", "ZZ"].map(std),
 ].reverse();
 
-const PX = SEAT_W / 24;
-const PITCH_PX = 28;
-const AISLES = [24, 52];
+const TOTAL_SEATS = ROWS_DEF.reduce(
+  (sum, row) => sum + row.sec.reduce((a, b) => a + b, 0),
+  0
+);
 
-function buildRowLayouts() {
-  return ROW_DEFS.map((def, index) => {
-    const z = index * ROW_DEPTH;
-    const baseY = Math.floor(index / ROWS_PER_LAYER) * TIER_RISE;
-    const secW = def.sections.map((n) => n * PITCH_PX - 4);
-    const last = def.sections.length - 1;
-    let totalPx = secW.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < last; i++) totalPx += AISLES[Math.min(i, 1)];
-
-    const partOf = [];
-    def.parts.forEach((n, p) => {
-      for (let k = 0; k < n; k++) partOf.push(p);
-    });
-
-    let cursor = -totalPx / 2 + (def.wrapperShift || 0);
-    let counter = 1;
-    const seats = [];
-
-    def.sections.forEach((n, si) => {
-      let off = 0;
-      if (def.stretch !== false) {
-        if (si === last) off = 8;
-        else if (si === 0) off = -8;
-      }
-      for (let i = 0; i < n; i++) {
-        seats.push({
-          id: def.id + counter,
-          block: partOf[counter - 1],
-          x: (cursor + off + i * PITCH_PX + 12) * PX,
-        });
-        counter++;
-      }
-      cursor += secW[si] + (si < last ? AISLES[Math.min(si, 1)] : 0);
-    });
-
-    return { index, id: def.id, z, baseY, seats, width: totalPx * PX };
-  });
-}
-
-const ROWS = buildRowLayouts();
-
-/* =========================================================
+/* ========================================================
    COMPONENT
-   mode = "admin" → admin reserves/unreserves seats
-   mode = "book"  → student/teacher books seats
-                    (initialReserved seats are locked/unavailable)
-   ========================================================= */
+   ======================================================== */
 const SeatPicker3D = ({
   initialReserved = [],
   maxSelect = null,
@@ -89,629 +40,736 @@ const SeatPicker3D = ({
   onConfirm,
   onCancel,
   title = "Manage Seats",
+  screenImage = "/cinema.png",
 }) => {
   const containerRef = useRef(null);
-  const tooltipRef = useRef(null);
-  const loaderLineRef = useRef(null);
-  const loaderFillRef = useRef(null);
+  const tipRef = useRef(null);
 
-  const [viewMode, setViewMode] = useState("loading");
-  const [partName, setPartName] = useState("");
-  const [currentSeatId, setCurrentSeatId] = useState(null);
+  const [viewMode, setViewMode] = useState("overview");
+  const [panelTitle, setPanelTitle] = useState("");
+  const [barInfo, setBarInfo] = useState({ count: 0, picked: [] });
+  const [loaderDone, setLoaderDone] = useState(false);
   const [saving, setSaving] = useState(false);
   const [warn, setWarn] = useState(false);
-  const [selectedCount, setSelectedCount] = useState(
-    mode === "admin" ? initialReserved.length : 0
-  );
 
-  const propsRef = useRef({ initialReserved, maxSelect, onConfirm, onCancel, mode });
-  propsRef.current = { initialReserved, maxSelect, onConfirm, onCancel, mode };
-
-  const stateRef = useRef({
-    selectedSeats: new Set(),
-    lockedSeats: new Set(),
-    currentPartKey: null,
-    currentSeatId: null,
-    hoveredPartKey: null,
-    hoveredSeat: null,
-    mode: "loading",
+  const propsRef = useRef({
+    initialReserved,
+    maxSelect,
+    onConfirm,
+    onCancel,
+    mode,
+    screenImage,
   });
+  propsRef.current = {
+    initialReserved,
+    maxSelect,
+    onConfirm,
+    onCancel,
+    mode,
+    screenImage,
+  };
+
+  const stateRef = useRef({ selectedSeats: new Set() });
 
   useEffect(() => {
+    let disposed = false;
     const container = containerRef.current;
     const state = stateRef.current;
     const pickerMode = propsRef.current.mode;
 
+    /* ---- seed state ---- */
     state.selectedSeats = new Set();
-    state.lockedSeats = new Set();
+    const lockedSeats = new Set();
 
     if (pickerMode === "admin") {
       state.selectedSeats = new Set(propsRef.current.initialReserved);
     } else {
-      state.lockedSeats = new Set(propsRef.current.initialReserved);
+      propsRef.current.initialReserved.forEach((id) => lockedSeats.add(id));
     }
 
-    /* ---- renderer ---- */
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: "high-performance",
-    });
+    /* ========================================================
+       RENDERER / SCENE / CAMERA / LIGHTS
+       ======================================================== */
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
-    /* ---- env map ---- */
-    const seatEnv = (() => {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      const rt = pmrem.fromScene(new RoomEnvironment(), 0.04);
-      pmrem.dispose();
-      return rt.texture;
-    })();
-
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d0708);
-    scene.fog = new THREE.Fog(0x0d0708, 95, 210);
+    scene.background = new THREE.Color(0x10070d);
 
     const camera = new THREE.PerspectiveCamera(
       50,
       container.clientWidth / container.clientHeight,
       0.1,
-      400
+      300
     );
 
-    scene.add(new THREE.HemisphereLight(0xffe8d6, 0x1a0a0c, 0.9));
-    const keyLight = new THREE.DirectionalLight(0xffe4d1, 1.15);
-    keyLight.position.set(-10, 26, 20);
-    scene.add(keyLight);
-    const screenGlow = new THREE.PointLight(0x8ec9ff, 280, 60, 2);
-    screenGlow.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z + 1.5);
-    scene.add(screenGlow);
+    scene.add(new THREE.HemisphereLight(0xffe8d6, 0x1a0a0c, 1.4));
+    const key = new THREE.DirectionalLight(0xffe4d1, 1.6);
+    key.position.set(-10, 26, 20);
+    const glow = new THREE.PointLight(0xffc9a0, 220, 60, 2);
+    glow.position.set(0, 6.2, -5);
+    scene.add(key, glow);
 
-    /* ---- floor ---- */
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(140, 200),
-      new THREE.MeshStandardMaterial({ color: 0x0f0809, roughness: 1 })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -0.05, 20);
-    scene.add(floor);
+    const lights = [scene.children[0], key, glow];
+    lights.forEach((l) => (l.userData.full = l.intensity));
 
-    /* ---- screen ---- */
-    function makeScreenTexture() {
+    /* ========================================================
+       HELPERS
+       ======================================================== */
+    const mat = (color, extra) =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
+
+    function add(geo, material, x, y, z) {
+      const m = new THREE.Mesh(geo, material);
+      m.position.set(x, y, z);
+      scene.add(m);
+      return m;
+    }
+    const box = (w, h, d, material, x, y, z) =>
+      add(new THREE.BoxGeometry(w, h, d), material, x, y, z);
+
+    /* ========================================================
+       PROCEDURAL TEXTURES
+       ======================================================== */
+    function grain(base, speck, rx, ry, extra) {
       const c = document.createElement("canvas");
-      c.width = 512;
+      c.width = 256;
       c.height = 256;
-      const ctx = c.getContext("2d");
-      const g = ctx.createRadialGradient(256, 150, 30, 256, 128, 320);
-      g.addColorStop(0.0, "#ffffff");
-      g.addColorStop(0.35, "#d5ecff");
-      g.addColorStop(0.72, "#5f9fd8");
-      g.addColorStop(1.0, "#183a5e");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 512, 256);
-      ctx.globalAlpha = 0.06;
-      ctx.fillStyle = "#000";
-      for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 512, 1);
-      ctx.globalAlpha = 1;
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
+      const x = c.getContext("2d");
+      x.fillStyle = base;
+      x.fillRect(0, 0, 256, 256);
+      x.fillStyle = speck;
+      for (let i = 0; i < 5000; i++)
+        x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      extra?.(x);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(rx, ry);
+      return mat(0xffffff, { map: t, roughness: 0.95 });
+    }
+    const carpet = (rx, ry) =>
+      grain("#2a0f18", "#4a1c28", rx, ry, (x) => {
+        x.fillStyle = "#8a6434";
+        for (const [a, b] of [
+          [64, 64],
+          [192, 192],
+        ])
+          x.fillRect(a, b, 6, 6);
+      });
+
+    /* ========================================================
+       SCREEN
+       ======================================================== */
+    const scCanvas = document.createElement("canvas");
+    scCanvas.width = 1024;
+    scCanvas.height = 388;
+    const g = scCanvas.getContext("2d");
+    const picture = new THREE.CanvasTexture(scCanvas);
+    picture.colorSpace = THREE.SRGBColorSpace;
+
+    function paintScreen(img) {
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, 1024, 388);
+      g.save();
+      g.beginPath();
+      g.arc(512, 194, 180, 0, Math.PI * 2);
+      g.clip();
+      if (img) {
+        const k = Math.max(360 / img.width, 360 / img.height);
+        const w = img.width * k;
+        const h = img.height * k;
+        g.drawImage(img, 512 - w / 2, 194 - h / 2, w, h);
+      } else {
+        const spot = g.createRadialGradient(512, 194, 10, 512, 194, 180);
+        spot.addColorStop(0, "#ffffff");
+        spot.addColorStop(1, "#8fa6bd");
+        g.fillStyle = spot;
+        g.fillRect(0, 0, 1024, 388);
+      }
+      g.restore();
+      picture.needsUpdate = true;
+    }
+    paintScreen();
+
+    /* load the screen image (if present) */
+    if (propsRef.current.screenImage) {
+      const img = new Image();
+      img.onload = () => {
+        if (disposed) return;
+        paintScreen(img);
+      };
+      img.onerror = () => {
+        /* keep gradient */
+      };
+      img.src = propsRef.current.screenImage;
     }
 
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(SCREEN_W, SCREEN_H),
-      new THREE.MeshBasicMaterial({ map: makeScreenTexture() })
+    add(
+      new THREE.PlaneGeometry(19, 7.2),
+      new THREE.MeshBasicMaterial({ map: picture }),
+      0,
+      6.2,
+      -6.5
     );
-    screen.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z);
-    scene.add(screen);
 
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(SCREEN_W + 0.7, SCREEN_H + 0.7, 0.35),
-      new THREE.MeshStandardMaterial({ color: 0x0d0808, roughness: 0.9 })
-    );
-    frame.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z - 0.22);
-    scene.add(frame);
+    /* ========================================================
+       ROOM: walls, curtains, rail
+       ======================================================== */
+    const wall = mat(0x0e1116, { roughness: 0.8 });
+    box(29, 14, 0.4, wall, 0, 6, -8.5);
+    for (const s of [-1, 1]) {
+      box(0.4, 14, 40, wall, s * 14, 6, 11);
+      for (let z = -4; z < 30; z += 6)
+        add(
+          new THREE.SphereGeometry(0.12),
+          new THREE.MeshBasicMaterial({ color: 0xffd08a }),
+          s * 13.6,
+          6,
+          z
+        );
+    }
+    box(80, 0.1, 90, carpet(40, 45), 0, -0.1, 15);
 
-    /* ---- platforms ---- */
-    let maxW = 0;
-    ROWS.forEach((r) => {
-      maxW = Math.max(maxW, r.width);
+    const velvet = mat(0x8a1029, { side: THREE.DoubleSide });
+    function drape(w, h, folds, x, y, z) {
+      const geo = new THREE.PlaneGeometry(w, h, folds * 10, 1);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++)
+        p.setZ(
+          i,
+          Math.sin((p.getX(i) / w + 0.5) * folds * Math.PI * 2) * 0.22
+        );
+      geo.computeVertexNormals();
+      add(geo, velvet, x, y, z);
+    }
+    drape(3.4, 11.2, 6, -11.2, 5.6, -6);
+    drape(3.4, 11.2, 6, 11.2, 5.6, -6);
+    drape(26, 1.4, 26, 0, 10.9, -5.7);
+
+    const brass = new THREE.MeshBasicMaterial({ color: 0x9fdcff });
+    box(26, 0.09, 0.09, brass, 0, 11.65, -5.6);
+
+    const black = mat(0x0b0b0d, { roughness: 0.5 });
+    const warm = new THREE.MeshBasicMaterial({ color: 0xffc47a });
+
+    /* exit signs */
+    const signCanvas = document.createElement("canvas");
+    signCanvas.width = 128;
+    signCanvas.height = 48;
+    const sx = signCanvas.getContext("2d");
+    sx.fillStyle = "#0c7a3d";
+    sx.fillRect(0, 0, 128, 48);
+    sx.fillStyle = "#fff";
+    sx.font = "bold 30px sans-serif";
+    sx.textAlign = "center";
+    sx.fillText("EXIT", 64, 35);
+    const exitMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(signCanvas),
     });
-    const platformMat = new THREE.MeshStandardMaterial({
-      color: 0x1a1012,
-      roughness: 0.95,
-      metalness: 0.04,
-    });
-    for (let L = 0; L < 3; L++) {
-      const layerRows = ROWS.filter((r) => Math.floor(r.index / ROWS_PER_LAYER) === L);
-      if (!layerRows.length) continue;
-      const z0 = layerRows[0].z - 0.62;
-      const z1 = layerRows[layerRows.length - 1].z + 0.68;
-      const topY = L * TIER_RISE;
-      const h = Math.max(topY, 0.08);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(maxW + 2.4, h, z1 - z0), platformMat);
-      mesh.position.set(0, topY - h / 2, (z0 + z1) / 2);
-      scene.add(mesh);
+
+    for (const s of [-1, 1]) {
+      box(0.1, 3, 1.8, black, s * 13.55, 1.5, -2);
+      add(
+        new THREE.PlaneGeometry(1.2, 0.45),
+        exitMat,
+        s * 13.45,
+        3.4,
+        -2
+      ).rotation.y = (-s * Math.PI) / 2;
     }
 
-    /* ---- walls ---- */
-    (function buildWalls() {
-      const WALL_X = 13.5, WALL_Z0 = -8.5, WALL_Z1 = 30, WALL_Y0 = -0.5, WALL_Y1 = 12;
-      const WALL_H = WALL_Y1 - WALL_Y0, WALL_D = WALL_Z1 - WALL_Z0;
-      const WALL_MIDZ = (WALL_Z0 + WALL_Z1) / 2, WALL_MIDY = (WALL_Y0 + WALL_Y1) / 2;
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x150c0e, roughness: 0.95, metalness: 0.05 });
-      const panelMat = new THREE.MeshStandardMaterial({ color: 0x1f1416, roughness: 0.85, metalness: 0.12 });
-      const sconceMat = new THREE.MeshBasicMaterial({ color: 0xffd08a });
-      const coveMat = new THREE.MeshBasicMaterial({ color: 0xc98a3a });
-      const RIB_COUNT = 16, RIB_SPACING = WALL_D / RIB_COUNT;
-      const ribGeo = new THREE.BoxGeometry(0.22, WALL_H * 0.82, 0.1);
-      const sconceGeo = new THREE.SphereGeometry(0.07, 12, 8);
-      const coveGeo = new THREE.BoxGeometry(0.18, 0.06, WALL_D * 0.95);
-      for (const side of [-1, 1]) {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_H, WALL_D), wallMat);
-        wall.position.set(side * WALL_X, WALL_MIDY, WALL_MIDZ);
-        scene.add(wall);
-        for (let i = 0; i < RIB_COUNT; i++) {
-          const rib = new THREE.Mesh(ribGeo, panelMat);
-          rib.position.set(side * (WALL_X - 0.3), WALL_MIDY, WALL_Z0 + RIB_SPACING * (i + 0.5));
-          scene.add(rib);
-        }
-        for (let i = 0; i < 6; i++) {
-          const sconce = new THREE.Mesh(sconceGeo, sconceMat);
-          sconce.position.set(side * (WALL_X - 0.42), 5.5, WALL_Z0 + (WALL_D * (i + 0.5)) / 6);
-          scene.add(sconce);
-        }
-        const cove = new THREE.Mesh(coveGeo, coveMat);
-        cove.position.set(side * (WALL_X - 0.3), WALL_Y1 - 0.8, WALL_MIDZ);
-        scene.add(cove);
-      }
-      const frontWall = new THREE.Mesh(new THREE.BoxGeometry(WALL_X * 2 + 0.8, WALL_H, 0.4), wallMat);
-      frontWall.position.set(0, WALL_MIDY, WALL_Z0);
-      scene.add(frontWall);
-    })();
+    /* ceiling */
+    add(
+      new THREE.PlaneGeometry(28, 40),
+      grain("#150c11", "#20121a", 8, 10),
+      0,
+      12.5,
+      11
+    ).rotation.x = Math.PI / 2;
 
-    /* ---- aisle lights ---- */
-    (function buildAisleLights() {
-      const lightMat = new THREE.MeshBasicMaterial({ color: 0xffc884 });
-      const stripGeo = new THREE.BoxGeometry(0.08, 0.02, 0.34);
-      ROWS.forEach((row) => {
-        const blocks = {};
-        row.seats.forEach((s) => {
-          if (!blocks[s.block]) blocks[s.block] = [];
-          blocks[s.block].push(s);
-        });
-        const keys = Object.keys(blocks).map(Number).sort((a, b) => a - b);
-        for (let i = 0; i < keys.length - 1; i++) {
-          const left = blocks[keys[i]], right = blocks[keys[i + 1]];
-          const leftMax = Math.max(...left.map((s) => s.x));
-          const rightMin = Math.min(...right.map((s) => s.x));
-          const strip = new THREE.Mesh(stripGeo, lightMat);
-          strip.position.set((leftMax + rightMin) / 2, row.baseY + 0.03, row.z);
-          scene.add(strip);
-        }
-      });
-    })();
+    for (let x = -9; x <= 9; x += 6)
+      for (let z = 0; z <= 28; z += 7)
+        add(
+          new THREE.CircleGeometry(0.18, 16),
+          warm,
+          x,
+          12.45,
+          z
+        ).rotation.x = Math.PI / 2;
 
-    /* ---- projector beam ---- */
-    (function buildProjectorBeam() {
-      const projectorPos = new THREE.Vector3(0, 10.5, 29.5); // ⬆ raised from 8.5
-      const dirVec = projectorPos.clone().sub(SCREEN_CENTER);
-      const beamLen = dirVec.length();
-      const dir = dirVec.normalize();
-      const beam = new THREE.Mesh(
-        new THREE.ConeGeometry(5.0, beamLen, 32, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0x9fd0ff, transparent: true, opacity: 0.05,
-          blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
-        })
-      );
-      beam.position.copy(projectorPos.clone().add(SCREEN_CENTER).multiplyScalar(0.5));
-      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      scene.add(beam);
-      const housing = new THREE.Mesh(
-        new THREE.BoxGeometry(0.6, 0.4, 0.8),
-        new THREE.MeshStandardMaterial({ color: 0x0d0808, roughness: 0.9 })
-      );
-      housing.position.copy(projectorPos);
-      scene.add(housing);
-      const lens = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 12, 8),
-        new THREE.MeshBasicMaterial({ color: 0xbfe4ff })
-      );
-      lens.position.copy(projectorPos).add(dir.clone().multiplyScalar(-0.45));
-      scene.add(lens);
-    })();
+    box(29, 14, 0.4, wall, 0, 6, 31.2);
 
-    /* ---- dust ---- */
-    const dust = (() => {
-      const count = 320;
-      const geo = new THREE.BufferGeometry();
-      const positions = new Float32Array(count * 3);
-      const speeds = new Float32Array(count);
-      for (let i = 0; i < count; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 26;
-        positions[i * 3 + 1] = Math.random() * 10.5;
-        positions[i * 3 + 2] = Math.random() * 38 - 8;
-        speeds[i] = 0.002 + Math.random() * 0.006;
-      }
-      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const mat = new THREE.PointsMaterial({
-        color: 0xf0d0b0, size: 0.045, sizeAttenuation: true, transparent: true,
-        opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
-      });
-      const pts = new THREE.Points(geo, mat);
-      pts.userData.speeds = speeds;
-      scene.add(pts);
-      return pts;
-    })();
-
-    /* ---- screen halo ---- */
-    const halo = new THREE.Mesh(
-      new THREE.PlaneGeometry(SCREEN_W * 1.45, SCREEN_H * 1.45),
-      new THREE.MeshBasicMaterial({
-        color: 0x8ec9ff, transparent: true, opacity: 0.15,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      })
-    );
-    halo.position.set(0, SCREEN_BOTTOM + SCREEN_H / 2, SCREEN_Z - 0.35);
-    scene.add(halo);
-
-    /* ---- seat geometry ---- */
-    const seatGeo = (() => {
-      const FABRIC = new THREE.Color(1, 1, 1);
-      const DARK = new THREE.Color(0.05, 0.05, 0.055);
-      const pieces = [];
-      function addPiece(geo, color) {
-        const count = geo.attributes.position.count;
-        const arr = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
-          arr[i * 3] = color.r;
-          arr[i * 3 + 1] = color.g;
-          arr[i * 3 + 2] = color.b;
-        }
-        geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
-        pieces.push(geo);
-      }
-      const cushion = new RoundedBoxGeometry(0.5, 0.16, 0.5, 3, 0.075);
-      cushion.translate(0, 0.42, 0.02);
-      addPiece(cushion, FABRIC);
-      const back = new RoundedBoxGeometry(0.5, 0.52, 0.16, 3, 0.075);
-      back.rotateX(0.12);
-      back.translate(0, 0.74, 0.2);
-      addPiece(back, FABRIC);
-      const base = new RoundedBoxGeometry(0.3, 0.34, 0.3, 2, 0.075);
-      base.translate(0, 0.17, 0.02);
-      addPiece(base, DARK);
-      const armL = new RoundedBoxGeometry(0.07, 0.1, 0.44, 2, 0.035);
-      armL.translate(-0.235, 0.58, 0.02);
-      addPiece(armL, DARK);
-      const armR = new RoundedBoxGeometry(0.07, 0.1, 0.44, 2, 0.035);
-      armR.translate(0.235, 0.58, 0.02);
-      addPiece(armR, DARK);
-      const merged = mergeGeometries(pieces, false);
-      merged.deleteAttribute("normal");
-      merged.deleteAttribute("uv");
-      const smooth = mergeVertices(merged, 0.0005);
-      smooth.computeVertexNormals();
-      return smooth;
-    })();
+    /* ========================================================
+       SEAT GEOMETRY
+       ======================================================== */
+    function piece(w, h, d, x, y, z) {
+      const geo = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.45);
+      geo.translate(x, y, z);
+      return geo;
+    }
+    const seatGeo = mergeGeometries([
+      piece(0.5, 0.16, 0.5, 0, 0.42, 0),
+      piece(0.5, 0.52, 0.16, 0, 0.74, 0.2),
+      piece(0.3, 0.34, 0.3, 0, 0.17, 0),
+      piece(0.07, 0.1, 0.44, -0.235, 0.58, 0),
+      piece(0.07, 0.1, 0.44, 0.235, 0.58, 0),
+    ]);
 
     /* ---- materials ---- */
-    const matAvailable = new THREE.MeshPhysicalMaterial({
-      color: 0xc62828, vertexColors: true, roughness: 0.42, metalness: 0.06,
-      clearcoat: 0.9, clearcoatRoughness: 0.2, envMap: seatEnv, envMapIntensity: 0.65,
-    });
-    const matReserved = new THREE.MeshPhysicalMaterial({
-      color: 0xffb300, vertexColors: true, roughness: 0.34, metalness: 0.28,
-      clearcoat: 1.0, clearcoatRoughness: 0.14, emissive: 0xffa000,
-      emissiveIntensity: 0.5, envMap: seatEnv, envMapIntensity: 0.95,
-    });
-    const matHover = new THREE.MeshPhysicalMaterial({
-      color: 0xff7a5c, vertexColors: true, roughness: 0.3, metalness: 0.08,
-      clearcoat: 1.0, clearcoatRoughness: 0.12, emissive: 0xff5a3c,
-      emissiveIntensity: 0.45, envMap: seatEnv, envMapIntensity: 0.9,
-    });
-    const matUnavailable = new THREE.MeshPhysicalMaterial({
-      color: 0x404048, vertexColors: true, roughness: 0.6, metalness: 0.1,
-      clearcoat: 0.4, clearcoatRoughness: 0.35, envMap: seatEnv, envMapIntensity: 0.35,
-    });
+    const matAvailable = mat(0xb3173a, { roughness: 0.4 });
+    const matSelected = mat(0xffb300, { emissive: 0x9a6200 });
+    const matHover = mat(0xff7a5c, { emissive: 0x8a2a1a });
+    const matLocked = mat(0x4a4a50, { roughness: 0.7 });
 
-    /* ---- parts ---- */
-    const parts = new Map();
-    for (let L = 0; L < 3; L++) {
-      for (let B = 0; B < 3; B++) {
-        parts.set(`${L}-${B}`, {
-          key: `${L}-${B}`, layer: L, block: B,
-          seats: [], outline: null, hitPlane: null, bounds: null,
-        });
-      }
-    }
-    for (let L = 0; L < 3; L++) {
-      for (let B = 0; B < 3; B++) {
-        const part = parts.get(`${L}-${B}`);
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        ROWS.filter((r) => Math.floor(r.index / ROWS_PER_LAYER) === L).forEach((row) => {
-          row.seats.filter((s) => s.block === B).forEach((s) => {
-            minX = Math.min(minX, s.x - SEAT_W / 2);
-            maxX = Math.max(maxX, s.x + SEAT_W / 2);
-            minZ = Math.min(minZ, row.z - ROW_DEPTH / 2);
-            maxZ = Math.max(maxZ, row.z + ROW_DEPTH / 2);
-          });
-        });
-        part.bounds = { minX, maxX, minZ, maxZ };
-      }
-    }
-    const partNameFor = (key) => {
-      const p = parts.get(key);
-      if (!p) return "—";
-      return LAYER_NAMES[p.layer] + " · " + BLOCK_NAMES[p.block];
-    };
-
-    /* ---- scene state ---- */
-    const seatMeshes = [];
+    /* ========================================================
+       BUILD SEATS
+       ======================================================== */
+    const seats = [];
     const meshById = new Map();
-    const partHitPlanes = [];
-    const selectedMeshes = new Map();
-    const spawningSeats = [];
-    let flight = null;
-    let hoveredSeat = null;
-    const camPos = OVERVIEW_POS.clone();
-    const camTarget = OVERVIEW_TARGET.clone();
-    let ptrX = 0, ptrY = 0, ptrTX = 0, ptrTY = 0;
-    const raycaster = new THREE.Raycaster();
-    const ndc = new THREE.Vector2();
-    let animationId;
-    let disposed = false;
+    const born = performance.now();
 
-    /* ---- build ---- */
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    ROWS_DEF.forEach((row, r) => {
+      const layer = Math.floor(r / 10);
+      const y = layer;
+      const z = r * DEPTH;
+      const widths = row.sec.map((n) => n * 28 - 4);
+      const last = row.sec.length - 1;
+      const total = widths.reduce((a, b) => a + b, 0) + [0, 24, 76][last];
+      const block = (row.parts || row.sec).flatMap((n, i) =>
+        Array(n).fill(i)
+      );
 
-    function buildChunk(layer, block) {
-      const key = `${layer}-${block}`;
-      const part = parts.get(key);
-      ROWS.filter((r) => Math.floor(r.index / ROWS_PER_LAYER) === layer).forEach((row) => {
-        row.seats.filter((s) => s.block === block).forEach((seat) => {
-          const isLocked = state.lockedSeats.has(seat.id);
-          const isSelected = state.selectedSeats.has(seat.id);
+      let cursor = -total / 2 + (row.shift || 0);
+      let k = 0;
+      row.sec.forEach((n, s) => {
+        const off = row.flat || !last ? 0 : s === 0 ? -8 : s === last ? 8 : 0;
+        for (let i = 0; i < n; i++, k++) {
+          const id = row.id + (k + 1);
+          const partKey = layer + "-" + block[k];
+          const isSelected = state.selectedSeats.has(id);
+          const isLocked = lockedSeats.has(id);
+
           let material;
-          if (isLocked) material = matUnavailable;
-          else if (isSelected) material = matReserved;
+          if (isLocked) material = matLocked;
+          else if (isSelected) material = matSelected;
           else material = matAvailable;
 
-          const mesh = new THREE.Mesh(seatGeo, material);
-          mesh.position.set(seat.x, row.baseY, row.z);
-          mesh.userData = {
-            seatId: seat.id, partKey: key, selected: isSelected, locked: isLocked,
-            spawnTime: performance.now(),
-            seat: { x: seat.x, z: row.z, baseY: row.baseY },
+          const m = add(
+            seatGeo,
+            material,
+            (cursor + off + i * 28 + 12) * PX,
+            y,
+            z
+          );
+          m.userData = {
+            id,
+            layer,
+            part: partKey,
+            selected: isSelected,
+            locked: isLocked,
           };
-          mesh.scale.setScalar(0.01);
-          scene.add(mesh);
-          seatMeshes.push(mesh);
-          meshById.set(seat.id, mesh);
-          spawningSeats.push(mesh);
-          part.seats.push(mesh);
-          if (isSelected) selectedMeshes.set(seat.id, mesh);
-        });
+          m.scale.setScalar(0.01);
+          seats.push(m);
+          meshById.set(id, m);
+        }
+        cursor += widths[s] + (s < last ? [24, 52][s] : 0);
       });
+    });
 
-      const { minX, maxX, minZ, maxZ } = part.bounds;
-      const padW = maxX - minX + 0.3;
-      const padD = maxZ - minZ + 0.3;
-      const cx = (minX + maxX) / 2;
-      const cz = (minZ + maxZ) / 2;
-      const floorY = layer * TIER_RISE + 0.005;
-
-      const outlinePts = [
-        new THREE.Vector3(-padW / 2, 0, -padD / 2),
-        new THREE.Vector3(padW / 2, 0, -padD / 2),
-        new THREE.Vector3(padW / 2, 0, padD / 2),
-        new THREE.Vector3(-padW / 2, 0, padD / 2),
-      ];
-      const outlineGeo = new THREE.BufferGeometry().setFromPoints(outlinePts);
-      const outlineMat = new THREE.LineBasicMaterial({ color: 0x6a4030, transparent: true, opacity: 0.42 });
-      const outline = new THREE.LineLoop(outlineGeo, outlineMat);
-      outline.position.set(cx, floorY, cz);
-      scene.add(outline);
-      part.outline = outline;
-
-      const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      const hitPlane = new THREE.Mesh(new THREE.PlaneGeometry(padW, padD), hitMat);
-      hitPlane.rotation.x = -Math.PI / 2;
-      hitPlane.position.set(cx, floorY + 0.006, cz);
-      hitPlane.userData = { partKey: key };
-      scene.add(hitPlane);
-      partHitPlanes.push(hitPlane);
-      part.hitPlane = hitPlane;
+    /* filter selectedSeats to valid IDs only */
+    if (pickerMode === "admin") {
+      const valid = new Set(meshById.keys());
+      state.selectedSeats = new Set(
+        [...state.selectedSeats].filter((id) => valid.has(id))
+      );
     }
 
-    async function buildAuditorium() {
-      let step = 0;
-      const totalSteps = 9;
-      for (let L = 0; L < 3; L++) {
-        for (let B = 0; B < 3; B++) {
-          if (disposed) return;
-          buildChunk(L, B);
-          step++;
-          if (loaderLineRef.current) {
-            loaderLineRef.current.textContent = `${LAYER_NAMES[L]} · Layer ${L + 1}/3 · Block ${B + 1}/3`;
-          }
-          if (loaderFillRef.current) {
-            loaderFillRef.current.style.width = Math.round((step / totalSteps) * 100) + "%";
-          }
-          await sleep(85);
+    /* ========================================================
+       TIERS
+       ======================================================== */
+    const tier = carpet(12, 6);
+    for (let L = 1; L < 3; L++) {
+      const z0 = L * 10 * DEPTH - 0.62;
+      box(23, L, 9.2 + 0.1, tier, 0, L / 2 - 0.01, z0 + 4.65);
+      box(23, 0.05, 0.05, brass, 0, L - 0.04, z0 - 0.03);
+    }
+
+    /* aisle step lights */
+    ROWS_DEF.forEach((row, r) => {
+      const line = seats
+        .filter((m) => Math.abs(m.position.z - r * DEPTH) < 0.01)
+        .sort((a, b) => a.position.x - b.position.x);
+      for (let i = 1; i < line.length; i++) {
+        const a = line[i - 1].position;
+        const b = line[i].position;
+        if (b.x - a.x > 0.9)
+          box(0.07, 0.03, 0.4, warm, (a.x + b.x) / 2, a.y + 0.03, a.z);
+      }
+    });
+
+    /* ========================================================
+       SECTION OUTLINES
+       ======================================================== */
+    const outlines = {};
+    for (const id of new Set(seats.map((m) => m.userData.part))) {
+      const b = new THREE.Box3();
+      seats
+        .filter((m) => m.userData.part === id)
+        .forEach((m) => b.expandByPoint(m.position));
+
+      const [x0, x1, z0, z1, y] = [
+        b.min.x - 0.4,
+        b.max.x + 0.4,
+        b.min.z - 0.45,
+        b.max.z + 0.45,
+        b.min.y + 0.04,
+      ];
+      const stripMat = new THREE.MeshBasicMaterial({ color: 0x35617c });
+      const w = x1 - x0;
+      const d = z1 - z0;
+      const cx = (x0 + x1) / 2;
+      const cz = (z0 + z1) / 2;
+      const c = 0.55;
+      const pts = [
+        [x0 + c, z0],
+        [x1 - c, z0],
+        [x1, z0 + c],
+        [x1, z1 - c],
+        [x1 - c, z1],
+        [x0 + c, z1],
+        [x0, z1 - c],
+        [x0, z0 + c],
+      ];
+      pts.forEach(([ax, az], i) => {
+        const [bx, bz] = pts[(i + 1) % 8];
+        box(
+          0.06,
+          0.035,
+          Math.hypot(bx - ax, bz - az),
+          stripMat,
+          (ax + bx) / 2,
+          y,
+          (az + bz) / 2
+        ).rotation.y = Math.atan2(bx - ax, bz - az);
+      });
+      for (const px of [x0 + 0.14, x1 - 0.14])
+        for (const pz of [z0 + 0.14, z1 - 0.14])
+          add(new THREE.OctahedronGeometry(0.13), brass, px, y + 0.08, pz);
+
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xffb300,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      add(
+        new THREE.PlaneGeometry(w, d),
+        fillMat,
+        cx,
+        y - 0.01,
+        cz
+      ).rotation.x = -Math.PI / 2;
+
+      outlines[id] = { stripMat, fillMat };
+    }
+
+    /* ========================================================
+       MIRROR WALLS
+       ======================================================== */
+    const reflectors = [];
+    const led = new THREE.MeshBasicMaterial({ color: 0x9fdcff });
+    for (const s of [-1, 1]) {
+      const mirror = new Reflector(new THREE.PlaneGeometry(38, 9.6), {
+        color: 0x8a8f96,
+        textureWidth: 1536,
+        textureHeight: 512,
+      });
+      mirror.position.set(s * 13.7, 5.3, 11);
+      mirror.rotation.y = (-s * Math.PI) / 2;
+      scene.add(mirror);
+      reflectors.push(mirror);
+
+      for (let z = -8; z <= 30; z += 3.8)
+        box(0.1, 9.6, 0.12, black, s * 13.65, 5.3, z);
+      for (let z = -4.2; z < 30; z += 7.6)
+        box(0.12, 9.6, 0.05, led, s * 13.58, 5.3, z);
+      for (const y of [0.3, 10.3])
+        box(0.14, 0.09, 38, led, s * 13.6, y, 11);
+    }
+
+    /* ========================================================
+       STAGE
+       ======================================================== */
+    const stageMat = mat(0x3a4150, { roughness: 0.35, metalness: 0.3 });
+    box(25, 2.2, 5.6, stageMat, 0, 1.1, -5.5);
+    box(25, 0.06, 0.08, led, 0, 2.2, -2.68);
+    [
+      [1.47, -2.45],
+      [0.73, -1.95],
+    ].forEach(([h, z]) => {
+      box(9, h, 0.5, stageMat, 0, h / 2, z);
+      box(9, 0.04, 0.06, led, 0, h, z + 0.25);
+    });
+    box(19.6, 7.8, 0.12, black, 0, 6.2, -6.72);
+    box(19.6, 0.06, 0.06, led, 0, 10.12, -6.6);
+    for (const x of [-9.8, 9.8]) box(0.06, 7.8, 0.06, led, x, 6.2, -6.6);
+    box(19.6, 0.22, 0.6, black, 0, 2.3, -6.4);
+
+    /* ========================================================
+       PROJECTOR BEAM
+       ======================================================== */
+    const lensPos = [0, 9.5, 30.6];
+    const edge = Array.from({ length: 48 }, (_, i) => {
+      const t = (i / 48) * Math.PI * 2;
+      return [Math.cos(t) * 3.34, 6.2 + Math.sin(t) * 3.34, -6.45];
+    });
+    const coneGeo = new THREE.BufferGeometry().setFromPoints(
+      edge.flatMap((c, i) => [
+        V(...lensPos),
+        V(...c),
+        V(...edge[(i + 1) % edge.length]),
+      ])
+    );
+    add(
+      coneGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x9fd0ff,
+        transparent: true,
+        opacity: 0.07,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      0,
+      0,
+      0
+    );
+    box(0.9, 0.55, 0.5, black, 0, 9.5, 30.85);
+    add(
+      new THREE.CircleGeometry(0.16, 20),
+      new THREE.MeshBasicMaterial({ color: 0xe6f4ff }),
+      ...lensPos
+    ).rotation.y = Math.PI;
+
+    /* ========================================================
+       DUST
+       ======================================================== */
+    const dustGeo = new THREE.BufferGeometry().setFromPoints(
+      Array.from({ length: 320 }, () =>
+        V(
+          (Math.random() - 0.5) * 24,
+          Math.random() * 11,
+          Math.random() * 36 - 6
+        )
+      )
+    );
+    const dust = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({
+        color: 0xf0d0b0,
+        size: 0.045,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      })
+    );
+    scene.add(dust);
+
+    /* ========================================================
+       STATE / CAMERA
+       ======================================================== */
+    let currentViewMode = "overview";
+    let currentPart = null;
+    let hover = null;
+    let flight = null;
+    let view = null;
+    const picked = new Map();
+    const aim = V(0, -3, 10.6);
+    const look = aim.clone();
+    const overview = () => V(0, 11.8, 30.6);
+    const wide = () =>
+      Math.min(
+        100,
+        THREE.MathUtils.radToDeg(
+          2 * Math.atan(Math.tan(0.655) * Math.max(1, 1.3 / camera.aspect))
+        )
+      );
+    const partName = (p) => {
+      const [l, b] = p.split("-");
+      return LAYERS[l] + ", " + BLOCKS[b].toLowerCase();
+    };
+
+    /* seed `picked` for admin */
+    if (pickerMode === "admin") {
+      state.selectedSeats.forEach((id) => {
+        const mesh = meshById.get(id);
+        if (mesh) picked.set(id, mesh);
+      });
+    }
+
+    /* ---- UI sync ---- */
+    function syncUI() {
+      setViewMode(currentViewMode);
+      setPanelTitle(
+        currentViewMode === "seatview"
+          ? view
+            ? "Seat " + view
+            : ""
+          : currentViewMode === "partview"
+          ? currentPart
+            ? partName(currentPart)
+            : ""
+          : ""
+      );
+      setBarInfo({ count: picked.size, picked: [...picked.keys()] });
+    }
+    syncUI();
+
+    /* ---- color refresh ---- */
+    function colour() {
+      for (const [id, line] of Object.entries(outlines)) {
+        const lit = id === currentPart || id === hover?.userData.part;
+        line.stripMat.color.setHex(lit ? 0x9fdcff : 0x35617c);
+        line.fillMat.opacity = lit ? 0.14 : 0;
+      }
+      for (const m of seats) {
+        const u = m.userData;
+        const isHover =
+          hover &&
+          (currentViewMode === "overview"
+            ? u.part === hover.userData.part
+            : m === hover);
+        if (u.locked) m.material = matLocked;
+        else if (u.selected) m.material = matSelected;
+        else if (isHover) m.material = matHover;
+        else m.material = matAvailable;
+      }
+    }
+
+    /* ---- camera flights ---- */
+    function fly(pos, to, fov, next) {
+      flight = {
+        t: performance.now(),
+        p: camera.position.clone(),
+        l: look.clone(),
+        f: camera.fov,
+        pos,
+        to,
+        fov,
+      };
+      currentViewMode = next;
+      hover = null;
+      if (tipRef.current) tipRef.current.hidden = true;
+      colour();
+      syncUI();
+    }
+
+    function toOverview() {
+      currentPart = null;
+      view = null;
+      fly(overview(), aim, wide(), "overview");
+    }
+
+    function toPart(p) {
+      currentPart = p;
+      view = null;
+      const own = new THREE.Box3();
+      seats
+        .filter((m) => m.userData.part === p)
+        .forEach((m) => own.expandByPoint(m.position));
+      const c = own.getCenter(V(0, 0, 0));
+      fly(
+        V(c.x, c.y + 9, Math.max(-4.6, c.z - 7.5)),
+        V(c.x, c.y + 0.5, c.z),
+        60,
+        "partview"
+      );
+    }
+
+    function flyToSeat(mesh) {
+      view = mesh.userData.id;
+      fly(
+        V(mesh.position.x, mesh.position.y + 1.42, mesh.position.z + 0.15),
+        SCREEN.clone(),
+        62,
+        "seatview"
+      );
+    }
+
+    /* ---- picking ---- */
+    const ray = new THREE.Raycaster();
+    function pick(e) {
+      if (flight || currentViewMode === "seatview") return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(
+        new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          1 - ((e.clientY - rect.top) / rect.height) * 2
+        ),
+        camera
+      );
+      const hit = ray.intersectObjects(seats)[0]?.object;
+      return hit &&
+        (currentViewMode === "overview" ||
+          hit.userData.part === currentPart)
+        ? hit
+        : null;
+    }
+
+    /* ---- events ---- */
+    const onPointerMove = (e) => {
+      hover = pick(e);
+      colour();
+      renderer.domElement.style.cursor = hover ? "pointer" : "default";
+      const tip = tipRef.current;
+      if (tip) {
+        tip.hidden = !hover;
+        if (hover) {
+          tip.textContent =
+            currentViewMode === "overview"
+              ? partName(hover.userData.part)
+              : "Seat " + hover.userData.id;
+          tip.style.left = e.clientX + "px";
+          tip.style.top = e.clientY + "px";
         }
       }
-      if (disposed) return;
-      state.mode = "overview";
-      setViewMode("overview");
-    }
+    };
 
-    /* ---- outlines ---- */
-    function refreshOutlines() {
-      parts.forEach((p) => {
-        if (!p.outline) return;
-        const isActive = p.key === state.hoveredPartKey || p.key === state.currentPartKey;
-        p.outline.material.color.setHex(isActive ? 0xffb300 : 0x6a4030);
-        p.outline.material.opacity = isActive ? 0.95 : 0.42;
-      });
-    }
+    const onClick = (e) => {
+      const m = pick(e);
+      if (!m) return;
+      if (currentViewMode === "overview") return toPart(m.userData.part);
 
-    /* ---- hover part ---- */
-    function setHoveredPart(partKey) {
-      if (partKey === state.hoveredPartKey) return;
-      clearHoveredPart();
-      if (!partKey) return;
-      state.hoveredPartKey = partKey;
-      const part = parts.get(partKey);
-      part.seats.forEach((m) => {
-        if (!m.userData.spawnTime) m.scale.setScalar(1.06);
-        if (!m.userData.selected && !m.userData.locked) m.material = matHover;
-      });
-      refreshOutlines();
-    }
-    function clearHoveredPart() {
-      if (!state.hoveredPartKey) return;
-      const part = parts.get(state.hoveredPartKey);
-      if (part) {
-        part.seats.forEach((m) => {
-          if (!m.userData.spawnTime) m.scale.setScalar(1);
-          if (m.userData.locked) m.material = matUnavailable;
-          else m.material = m.userData.selected ? matReserved : matAvailable;
-        });
-      }
-      state.hoveredPartKey = null;
-      refreshOutlines();
-    }
+      const u = m.userData;
+      if (u.locked) return;
 
-    /* ---- hover seat ---- */
-    function setHoveredSeat(mesh) {
-      if (hoveredSeat === mesh) return;
-      if (hoveredSeat) {
-        hoveredSeat.scale.setScalar(1);
-        if (hoveredSeat.userData.locked) hoveredSeat.material = matUnavailable;
-        else hoveredSeat.material = hoveredSeat.userData.selected ? matReserved : matAvailable;
-      }
-      hoveredSeat = mesh;
-      if (hoveredSeat) {
-        hoveredSeat.scale.setScalar(1.18);
-        if (!hoveredSeat.userData.locked) hoveredSeat.material = matHover;
-      }
-    }
-
-    /* ---- ray picking ---- */
-    function updateRay(clientX, clientY) {
-      const r = renderer.domElement.getBoundingClientRect();
-      ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
-      ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
-      raycaster.setFromCamera(ndc, camera);
-    }
-    function pickOverviewPart(clientX, clientY) {
-      updateRay(clientX, clientY);
-      const seatHits = raycaster.intersectObjects(seatMeshes, false);
-      if (seatHits.length) return seatHits[0].object.userData.partKey;
-      const planeHits = raycaster.intersectObjects(partHitPlanes, false);
-      if (planeHits.length) return planeHits[0].object.userData.partKey;
-      return null;
-    }
-    function pickPartviewSeat(clientX, clientY) {
-      updateRay(clientX, clientY);
-      const hits = raycaster.intersectObjects(seatMeshes, false);
-      for (const h of hits) {
-        if (h.object.userData.partKey === state.currentPartKey) return h.object;
-      }
-      return null;
-    }
-
-    /* ---- camera flight ---- */
-    const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-
-    function flyTo(pos, target, endMode, fovTo) {
-      flight = {
-        start: performance.now(), dur: 1250,
-        fromPos: camPos.clone(), toPos: pos.clone(),
-        fromTarget: camTarget.clone(), toTarget: target.clone(),
-        fromFov: camera.fov, toFov: fovTo ?? camera.fov,
-        endMode,
-      };
-      state.mode = "flying";
-      setViewMode("flying");
-      clearHoveredPart();
-      setHoveredSeat(null);
-      hideTooltip();
-      renderer.domElement.style.cursor = "default";
-    }
-
-    function flyToOverview() {
-      state.currentPartKey = null;
-      state.currentSeatId = null;
-      setCurrentSeatId(null);
-      setPartName("");
-      refreshOutlines();
-      flyTo(OVERVIEW_POS.clone(), OVERVIEW_TARGET.clone(), "overview", 50);
-    }
-
-    function flyToPart(partKey) {
-      const part = parts.get(partKey);
-      const { minX, maxX, minZ, maxZ } = part.bounds;
-      const cx = (minX + maxX) / 2;
-      const cz = (minZ + maxZ) / 2;
-      const baseY = part.layer * TIER_RISE;
-      state.currentPartKey = partKey;
-      state.currentSeatId = null;
-      setCurrentSeatId(null);
-      setPartName(partNameFor(partKey));
-      refreshOutlines();
-      const eye = new THREE.Vector3(cx, baseY + 11, cz - 10);
-      const target = new THREE.Vector3(cx, baseY + 0.5, cz);
-      flyTo(eye, target, "partview", 60);
-    }
-
-    function flyToSeat(seatData, seatId) {
-      const eye = new THREE.Vector3(
-        seatData.x,
-        seatData.baseY + 1.42,
-        seatData.z + 0.15
-      );
-      state.currentSeatId = seatId;
-      setCurrentSeatId(seatId);
-      flyTo(eye, SCREEN_CENTER.clone(), "seatview", 62);
-    }
-
-    /* ---- toggle seat — DYNAMIC SWAP for max=1 ---- */
-    function toggleSeat(mesh) {
-      if (mesh.userData.locked) return;
-
-      const id = mesh.userData.seatId;
-      const isSelected = mesh.userData.selected;
-
-      if (isSelected) {
-        mesh.userData.selected = false;
-        mesh.material = hoveredSeat === mesh ? matHover : matAvailable;
-        selectedMeshes.delete(id);
-        state.selectedSeats.delete(id);
-        setSelectedCount(state.selectedSeats.size);
+      if (u.selected) {
+        u.selected = false;
+        state.selectedSeats.delete(u.id);
+        picked.delete(u.id);
+        colour();
+        syncUI();
         return;
       }
 
       const max = propsRef.current.maxSelect;
-
-      if (max && state.selectedSeats.size >= max) {
+      if (max && picked.size >= max) {
         if (max === 1) {
-          /* ⚡ DYNAMIC SWAP: replace current selection with this one */
-          const oldIds = Array.from(state.selectedSeats);
+          /* dynamic swap */
+          const oldIds = Array.from(picked.keys());
           oldIds.forEach((oldId) => {
             const oldMesh = meshById.get(oldId);
             if (oldMesh) {
               oldMesh.userData.selected = false;
-              oldMesh.material = matAvailable;
-              selectedMeshes.delete(oldId);
+              state.selectedSeats.delete(oldId);
+              picked.delete(oldId);
             }
           });
-          state.selectedSeats.clear();
+          colour();
         } else {
           setWarn(true);
           setTimeout(() => setWarn(false), 650);
@@ -719,369 +777,349 @@ const SeatPicker3D = ({
         }
       }
 
-      mesh.userData.selected = true;
-      mesh.material = matReserved;
-      selectedMeshes.set(id, mesh);
-      state.selectedSeats.add(id);
-      setSelectedCount(state.selectedSeats.size);
-
-      flyToSeat(mesh.userData.seat, id);
-    }
-
-    /* ---- tooltip ---- */
-    function showTooltip(x, y, text, isSelected) {
-      const el = tooltipRef.current;
-      if (!el) return;
-      el.querySelector(".txt").textContent = text;
-      el.classList.add("show");
-      el.classList.toggle("is-selected", !!isSelected);
-      el.style.left = x + "px";
-      el.style.top = y + "px";
-    }
-    function hideTooltip() {
-      if (tooltipRef.current) tooltipRef.current.classList.remove("show");
-    }
-
-    /* ---- pointer move ---- */
-    const onPointerMove = (e) => {
-      const rect = container.getBoundingClientRect();
-      ptrTX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      ptrTY = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-
-      if (flight) {
-        setHoveredSeat(null);
-        clearHoveredPart();
-        hideTooltip();
-        renderer.domElement.style.cursor = "default";
-        return;
-      }
-
-      if (state.mode === "overview") {
-        const pk = pickOverviewPart(e.clientX, e.clientY);
-        if (pk) {
-          setHoveredPart(pk);
-          showTooltip(e.clientX, e.clientY, partNameFor(pk) + " · click to zoom in", false);
-          renderer.domElement.style.cursor = "pointer";
-        } else {
-          clearHoveredPart();
-          hideTooltip();
-          renderer.domElement.style.cursor = "default";
-        }
-      } else if (state.mode === "partview") {
-        const seat = pickPartviewSeat(e.clientX, e.clientY);
-        setHoveredSeat(seat);
-        if (seat) {
-          let tooltipText;
-          let isSelectedStyle = false;
-
-          if (seat.userData.locked) {
-            tooltipText = seat.userData.seatId + " · already reserved";
-          } else if (seat.userData.selected) {
-            tooltipText =
-              seat.userData.seatId +
-              (pickerMode === "admin" ? " · click to unreserve" : " · click to unselect");
-            isSelectedStyle = true;
-          } else {
-            const max = propsRef.current.maxSelect;
-            const atMax = max && state.selectedSeats.size >= max;
-            if (atMax && max === 1) {
-              tooltipText = seat.userData.seatId + " · click to swap selection here";
-            } else if (atMax) {
-              tooltipText = seat.userData.seatId + ` · max ${max} seats — deselect one first`;
-            } else {
-              tooltipText =
-                seat.userData.seatId +
-                (pickerMode === "admin" ? " · click to reserve & view" : " · click to select & view");
-            }
-          }
-
-          showTooltip(e.clientX, e.clientY, tooltipText, isSelectedStyle);
-          renderer.domElement.style.cursor = seat.userData.locked ? "not-allowed" : "pointer";
-        } else {
-          hideTooltip();
-          renderer.domElement.style.cursor = "default";
-        }
-      } else {
-        setHoveredSeat(null);
-        clearHoveredPart();
-        hideTooltip();
-        renderer.domElement.style.cursor = "default";
-      }
-    };
-
-    /* ---- click ---- */
-    const onClick = (e) => {
-      if (flight) return;
-      if (state.mode === "overview") {
-        const pk = pickOverviewPart(e.clientX, e.clientY);
-        if (pk) flyToPart(pk);
-      } else if (state.mode === "partview") {
-        const seat = pickPartviewSeat(e.clientX, e.clientY);
-        if (seat) toggleSeat(seat);
-      }
-    };
-
-    /* ---- Escape: seatview → partview → overview ---- */
-    const onKeyDown = (e) => {
-      if (e.key !== "Escape") return;
-      if (state.mode === "seatview" && state.currentPartKey) {
-        flyToPart(state.currentPartKey);
-      } else if (state.mode === "partview") {
-        flyToOverview();
-      }
-    };
-
-    /* ---- resize ---- */
-    const onResize = () => {
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      u.selected = true;
+      state.selectedSeats.add(u.id);
+      picked.set(u.id, m);
+      flyToSeat(m);
     };
 
     renderer.domElement.addEventListener("pointermove", onPointerMove);
     renderer.domElement.addEventListener("click", onClick);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("resize", onResize);
 
-    /* ---- animate ---- */
-    const animate = (now) => {
-      if (disposed) return;
-      animationId = requestAnimationFrame(animate);
-
-      if (dust) {
-        const attr = dust.geometry.attributes.position;
-        const arr = attr.array;
-        const sp = dust.userData.speeds;
-        for (let i = 0; i < sp.length; i++) {
-          arr[i * 3 + 1] += sp[i];
-          if (arr[i * 3 + 1] > 10.5) arr[i * 3 + 1] = -0.5;
-        }
-        attr.needsUpdate = true;
-      }
-
-      for (let i = spawningSeats.length - 1; i >= 0; i--) {
-        const m = spawningSeats[i];
-        const t = Math.min(1, (now - m.userData.spawnTime) / 420);
-        const s = 0.01 + 0.99 * (t * t * (3 - 2 * t));
-        m.scale.setScalar(s);
-        if (t >= 1) {
-          delete m.userData.spawnTime;
-          spawningSeats.splice(i, 1);
-        }
-      }
-
-      if (flight) {
-        const k = Math.min(1, (now - flight.start) / flight.dur);
-        const e = easeInOutCubic(k);
-        camPos.lerpVectors(flight.fromPos, flight.toPos, e);
-        camTarget.lerpVectors(flight.fromTarget, flight.toTarget, e);
-        camera.fov = flight.fromFov + (flight.toFov - flight.fromFov) * e;
-        camera.updateProjectionMatrix();
-        if (k >= 1) {
-          state.mode = flight.endMode;
-          flight = null;
-          setViewMode(state.mode);
-          if (state.mode === "overview") setPartName("");
-        }
-      }
-
-      ptrX += (ptrTX - ptrX) * 0.08;
-      ptrY += (ptrTY - ptrY) * 0.08;
-
-      const pos = camPos.clone();
-      const tgt = camTarget.clone();
-      if (!flight) {
-        if (state.mode === "overview") {
-          pos.x += ptrX * 1.6;
-          pos.y += -ptrY * 1.0;
-        } else if (state.mode === "seatview") {
-          tgt.x += THREE.MathUtils.clamp(ptrX * 2.5, -3.5, 3.5);
-          tgt.y += THREE.MathUtils.clamp(-ptrY * 1.4, -2.2, 2.2);
-        } else if (state.mode === "partview") {
-          tgt.x += ptrX * 0.7;
-          tgt.y += -ptrY * 0.35;
-        }
-      }
-      camera.position.copy(pos);
-      camera.lookAt(tgt);
-      renderer.render(scene, camera);
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (currentViewMode === "seatview" && currentPart)
+        toPart(currentPart);
+      else if (currentViewMode === "partview") toOverview();
     };
+    window.addEventListener("keydown", onKeyDown);
 
-    camera.position.copy(camPos);
-    camera.lookAt(camTarget);
-    requestAnimationFrame(animate);
-    buildAuditorium();
+    /* ---- resize ---- */
+    function resize() {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      if (currentViewMode === "overview" && !flight) {
+        camera.position.copy(overview());
+        camera.fov = wide();
+        camera.updateProjectionMatrix();
+      }
+    }
+    window.addEventListener("resize", resize);
+    resize();
 
-    /* ---- cleanup ---- */
+    /* ---- mouse parallax ---- */
+    const mouse = new THREE.Vector2();
+    const drift = new THREE.Vector2();
+    const onMouseMove = (e) => {
+      mouse.set(
+        (e.clientX / window.innerWidth) * 2 - 1,
+        (e.clientY / window.innerHeight) * 2 - 1
+      );
+    };
+    window.addEventListener("pointermove", onMouseMove);
+
+    /* ---- loader hides after 500ms ---- */
+    setTimeout(() => {
+      if (!disposed) setLoaderDone(true);
+    }, 500);
+
+    /* ========================================================
+       ANIMATION LOOP
+       ======================================================== */
+    renderer.setAnimationLoop((now) => {
+      if (disposed) return;
+
+      /* seat spawn */
+      if (now - born < 2500) {
+        seats.forEach((m, i) => {
+          const k = Math.max(
+            0.01,
+            Math.min(1, (now - born - 500 - i) / 400)
+          );
+          m.scale.setScalar(k);
+        });
+      } else if (seats[seats.length - 1].scale.x < 1) {
+        seats.forEach((m) => m.scale.setScalar(1));
+      }
+
+      /* dust */
+      dust.position.y = Math.sin(now / 4000) * 0.4;
+      dust.rotation.y = Math.sin(now / 9000) * 0.02;
+
+      /* flight */
+      if (flight) {
+        const k = Math.max(0, Math.min(1, (now - flight.t) / 1200));
+        const e = k * k * (3 - 2 * k);
+        camera.position.lerpVectors(flight.p, flight.pos, e);
+        look.lerpVectors(flight.l, flight.to, e);
+        camera.fov = flight.f + (flight.fov - flight.f) * e;
+        camera.updateProjectionMatrix();
+        if (k === 1) flight = null;
+      }
+
+      /* parallax */
+      drift.lerp(mouse, 0.06);
+      const sway = flight
+        ? 0
+        : { overview: 1, partview: 0.5, seatview: 2.2 }[currentViewMode];
+      camera.lookAt(
+        look.x + drift.x * sway,
+        look.y - drift.y * sway * 0.6,
+        look.z
+      );
+
+      /* house lights dim in seat view */
+      const level = currentViewMode === "seatview" ? 0.3 : 1;
+      lights.forEach((l) => {
+        l.intensity += (l.userData.full * level - l.intensity) * 0.04;
+      });
+      glow.intensity =
+        220 +
+        (currentViewMode === "seatview"
+          ? Math.sin(now / 130) * 18 + Math.sin(now / 47) * 10
+          : 0);
+
+      renderer.render(scene, camera);
+    });
+
+    /* ========================================================
+       CLEANUP
+       ======================================================== */
     return () => {
       disposed = true;
-      if (animationId) cancelAnimationFrame(animationId);
+      renderer.setAnimationLoop(null);
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onMouseMove);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("click", onClick);
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      reflectors.forEach((r) => r.dispose?.());
       scene.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          if (Array.isArray(obj.material))
+            obj.material.forEach((m) => m.dispose());
           else obj.material.dispose();
         }
       });
       renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
-  /* ---- save ---- */
-  const handleSave = async () => {
+  /* ========================================================
+     HANDLERS
+     ======================================================== */
+  const handleConfirm = async () => {
     setSaving(true);
     try {
-      await propsRef.current.onConfirm(Array.from(stateRef.current.selectedSeats));
+      await propsRef.current.onConfirm(
+        Array.from(stateRef.current.selectedSeats)
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  /* ---- back ---- */
   const handleBack = () => {
-    if (viewMode === "partview" || viewMode === "seatview") {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   };
 
+  /* ========================================================
+     RENDER
+     ======================================================== */
   return (
-    <div className="fixed inset-0 z-50 bg-black">
+    <div className="fixed inset-0 z-50" style={{ background: "#10070d" }}>
       <div ref={containerRef} className="absolute inset-0" />
 
+      {/* Fonts */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;600&display=swap');
+      `}</style>
+
+      {/* Loader */}
       <div
-        className="pointer-events-none absolute inset-0"
+        className={`pointer-events-none absolute inset-0 z-40 grid place-items-center transition-opacity duration-500 ${
+          loaderDone ? "invisible opacity-0" : "visible opacity-100"
+        }`}
         style={{
-          background: "radial-gradient(ellipse at 50% 45%, transparent 36%, rgba(0,0,0,0.68) 100%)",
+          background: "#10070d",
+          color: "#e9b872",
+          fontFamily: "Limelight, Georgia, serif",
+          fontSize: "24px",
+        }}
+      >
+        Building the auditorium…
+      </div>
+
+      {/* Header */}
+      <header
+        className="pointer-events-none fixed z-10"
+        style={{ top: "18px", left: "22px" }}
+      >
+        <h1
+          className="m-0"
+          style={{
+            fontFamily: "Limelight, Georgia, serif",
+            fontSize: "28px",
+            fontWeight: 400,
+            color: "#e9b872",
+            textShadow: "0 0 18px rgba(233,184,114,.45)",
+          }}
+        >
+          {title}
+        </h1>
+        <p className="mt-[6px] text-[13px]" style={{ color: "#b79c92" }}>
+          {viewMode === "overview" && "Pick a section"}
+          {viewMode === "partview" && "Choose your seat"}
+          {viewMode === "seatview" && "This is your view"}
+        </p>
+      </header>
+
+      {/* Panel */}
+      {viewMode !== "overview" && (
+        <div
+          className="fixed left-1/2 top-[16px] z-20 flex -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-[18px] px-[18px] py-[11px]"
+          style={{
+            background: "linear-gradient(#30141ef0, #14090ff0)",
+            border: "1px solid #e9b87247",
+            boxShadow: "0 14px 40px #0008",
+            maxWidth: "calc(100vw - 24px)",
+          }}
+        >
+          <span style={{ fontSize: "18px", fontWeight: 600, color: "#e9b872" }}>
+            {panelTitle}
+          </span>
+          <button
+            onClick={handleBack}
+            style={{
+              color: "#f6eadb",
+              background: "#e9b87220",
+              border: "1px solid #e9b87266",
+              borderRadius: "99px",
+              padding: "7px 14px",
+              cursor: "pointer",
+              font: "inherit",
+            }}
+          >
+            Back
+          </button>
+        </div>
+      )}
+
+      {/* Bottom bar */}
+      <div
+        className="fixed bottom-[16px] left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-[18px] px-[18px] py-[11px] text-[13px]"
+        style={{
+          background: "linear-gradient(#30141ef0, #14090ff0)",
+          border: "1px solid #e9b87247",
+          boxShadow: "0 14px 40px #0008",
+          maxWidth: "calc(100vw - 24px)",
+          color: "#f6eadb",
+          fontFamily: "Outfit, system-ui, sans-serif",
+        }}
+      >
+        <span>{TOTAL_SEATS} seats</span>
+        <span style={{ color: warn ? "#ff4757" : "#f6eadb" }}>
+          {barInfo.count} of {maxSelect ?? "∞"} selected
+        </span>
+
+        <span className="hidden sm:flex items-center gap-[5px]" style={{ color: "#b79c92" }}>
+          <i
+            className="inline-block h-[10px] w-[10px] rounded-[3px]"
+            style={{ background: "#b3173a" }}
+          />
+          Available
+        </span>
+        <span className="hidden sm:flex items-center gap-[5px]" style={{ color: "#b79c92" }}>
+          <i
+            className="inline-block h-[10px] w-[10px] rounded-[3px]"
+            style={{ background: "#ffb300" }}
+          />
+          {mode === "admin" ? "Reserved" : "Selected"}
+        </span>
+        {mode === "book" && (
+          <span className="hidden sm:flex items-center gap-[5px]" style={{ color: "#b79c92" }}>
+            <i
+              className="inline-block h-[10px] w-[10px] rounded-[3px]"
+              style={{ background: "#4a4a50" }}
+            />
+            Reserved
+          </span>
+        )}
+
+        {barInfo.picked.map((id) => (
+          <span
+            key={id}
+            style={{
+              padding: "3px 10px",
+              borderRadius: "6px",
+              background: "#e9b872",
+              color: "#14090f",
+              fontWeight: 600,
+            }}
+          >
+            {id}
+          </span>
+        ))}
+
+        <button
+          onClick={onCancel}
+          style={{
+            color: "#f6eadb",
+            background: "#e9b87220",
+            border: "1px solid #e9b87266",
+            borderRadius: "99px",
+            padding: "7px 14px",
+            cursor: "pointer",
+            font: "inherit",
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          onClick={handleConfirm}
+          disabled={saving}
+          style={{
+            color: "#14090f",
+            background: "#e9b872",
+            border: "1px solid #e9b872",
+            borderRadius: "99px",
+            padding: "7px 14px",
+            fontWeight: 600,
+            cursor: saving ? "not-allowed" : "pointer",
+            opacity: saving ? 0.6 : 1,
+            font: "inherit",
+          }}
+        >
+          {saving ? "Saving..." : mode === "admin" ? "Save" : "Confirm Booking"}
+        </button>
+      </div>
+
+      {/* Tooltip */}
+      <div
+        ref={tipRef}
+        hidden
+        style={{
+          position: "fixed",
+          transform: "translate(-50%, -150%)",
+          padding: "6px 12px",
+          borderRadius: "99px",
+          background: "#1a0c12",
+          border: "1px solid #e9b87255",
+          fontSize: "12px",
+          color: "#f6eadb",
+          pointerEvents: "none",
+          whiteSpace: "nowrap",
+          zIndex: 50,
+          fontFamily: "Outfit, system-ui, sans-serif",
         }}
       />
-
-      {viewMode === "loading" && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/90 backdrop-blur-sm">
-          <div className="w-[min(440px,86vw)] text-center">
-            <div className="text-sm uppercase tracking-[3px] text-[#e8d0b8]">
-              Building the auditorium
-            </div>
-            <div ref={loaderLineRef} className="mt-3 text-xs tracking-wider text-[#c98a3a]">
-              Layer 1 / 3 · Block 1 / 3
-            </div>
-            <div className="mt-4 h-1 overflow-hidden rounded-full bg-white/10">
-              <div
-                ref={loaderFillRef}
-                className="h-full w-0 rounded-full transition-[width] duration-200"
-                style={{ background: "linear-gradient(90deg,#8e1010,#ffb300)" }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="pointer-events-none absolute left-6 top-5 z-10">
-        <div className="text-[13px] font-bold uppercase tracking-[3.5px] text-[#e8d0b8]">
-          {title}
-        </div>
-        <div className="mt-1.5 text-xs text-[#8a7060]">
-          {viewMode === "overview" && (
-            <>
-              <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">1</span>
-              click a part to zoom in
-            </>
-          )}
-          {viewMode === "partview" && (
-            <>
-              <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">2</span>
-              {mode === "admin" ? "click a seat to reserve & view from it" : "click a seat to select & view from it"}
-            </>
-          )}
-          {viewMode === "seatview" && (
-            <>
-              <span className="mr-1 inline-block rounded bg-[#ffb3001f] px-1.5 py-0.5 text-[11px] text-[#ffb300]">3</span>
-              looking at the screen · move mouse to look around
-            </>
-          )}
-        </div>
-      </div>
-
-      {(viewMode === "partview" || viewMode === "seatview") && (
-        <div className="absolute left-1/2 top-5 z-20 -translate-x-1/2">
-          <div className="flex items-center gap-4 rounded-xl border border-[#ffb30033] bg-[#160c0ed6] px-4 py-2.5 backdrop-blur-md">
-            <div>
-              <div className="text-[10px] tracking-[2.5px] text-[#8a7060]">
-                {viewMode === "partview" ? "PART" : "VIEW FROM"}
-              </div>
-              <div className="text-lg font-bold tracking-wider text-[#ffb300]">
-                {viewMode === "partview" ? partName : currentSeatId || "—"}
-              </div>
-            </div>
-            <button
-              onClick={handleBack}
-              className="rounded-lg border border-[#ffb30052] bg-[#ffb3001a] px-3.5 py-2 text-xs font-semibold text-[#e8d0b8] transition hover:bg-[#ffb3003d]"
-            >
-              ← Back
-            </button>
-          </div>
-        </div>
-      )}
-
-      {viewMode !== "loading" && (
-        <div className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2">
-          <div className="flex items-center gap-3.5 rounded-xl border border-[#ffb30029] bg-[#160c0ec7] px-4 py-2.5 text-xs tracking-wider text-[#b09478] backdrop-blur-md">
-            <div className={warn ? "text-red-400" : "text-[#ffb300]"}>
-              {mode === "admin" ? "RESERVED" : "SELECTED"} {selectedCount}
-              {maxSelect ? ` / ${maxSelect}` : ""}
-            </div>
-            <div className="flex items-center gap-3.5 border-l border-white/10 pl-3.5">
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block h-3 w-3 rounded bg-[#c62828]" /> Available
-              </span>
-              {mode === "admin" && (
-                <span className="flex items-center gap-1.5">
-                  <span className="inline-block h-3 w-3 rounded bg-[#ffb300]" /> Reserved
-                </span>
-              )}
-              {mode === "book" && (
-                <>
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-3 w-3 rounded bg-[#404048]" /> Reserved
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block h-3 w-3 rounded bg-[#ffb300]" /> Selected
-                  </span>
-                </>
-              )}
-            </div>
-            <button
-              onClick={onCancel}
-              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-[#e8d0b8] hover:border-white/30"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-600 disabled:opacity-60"
-            >
-              {saving ? "Saving..." : mode === "admin" ? "Save" : "Confirm Booking"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div
-        ref={tooltipRef}
-        className="pointer-events-none fixed left-0 top-0 z-50 -translate-x-1/2 -translate-y-[155%] whitespace-nowrap rounded-md border border-[#ffb30047] bg-[#160c0af5] px-2.5 py-1.5 text-xs font-semibold text-[#ffeccd] opacity-0 transition-opacity duration-100"
-      >
-        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-sm bg-[#c62828] align-middle" />
-        <span className="txt" />
-      </div>
     </div>
   );
 };

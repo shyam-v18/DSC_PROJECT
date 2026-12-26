@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Admit One</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Jost:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit;margin:0}
+body{background:#050404;color:#f4ead8;font:300 1rem Jost,system-ui,sans-serif;height:460vh}
+canvas,.layer{position:fixed;inset:0;width:100%;height:100%}
+.ui{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 18px) 20px calc(env(safe-area-inset-bottom,0px) + 28px);z-index:3;text-align:center}
+nav{width:100%;display:flex;justify-content:space-between;align-items:center}
+nav b,h1,.half{font-family:Cinzel,Georgia,serif}
+nav b{letter-spacing:5px;color:#e2c27a}
+button{font:500 .9rem Jost,sans-serif;letter-spacing:2px;cursor:pointer;color:inherit;background:none;border:0}
+h1{font-size:clamp(1.8rem,5.5vw,3.6rem);font-weight:600;text-shadow:0 4px 30px #000}
+#go{margin-top:20px;padding:17px 48px;border-radius:2px;backdrop-filter:blur(6px);border:1px solid #e2c27a;background:#0008;transition:.4s}
+#go:hover{background:#e2c27a;color:#160c05;box-shadow:0 0 50px #e2c27a99}
+.ticket{z-index:4;display:flex;perspective:1200px}
+.half{position:relative;flex:none;height:100%;color:#3b210f;display:grid;place-content:center;text-align:center;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.7' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .2 0 0 0 0 .08 0 0 0 .3 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E"),linear-gradient(115deg,#d9bd85,#f6e7c3 42%,#fff6dc 50%,#e9d29d 60%,#b8935a);font-weight:700;font-size:clamp(2.4rem,11vw,9rem);line-height:1.1;filter:drop-shadow(0 0 30px #000c)}
+.half::before{content:"";position:absolute;inset:24px 6%;border:2px double #7a552c;pointer-events:none}
+.half{text-shadow:0 1px 0 #fff8,0 -1px 0 #0005}
+.half::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 40%,#fff9 48%,#ffd98088 52%,transparent 60%) 0 0/300% 100%;mix-blend-mode:soft-light;animation:sheen 5s ease-in-out infinite}
+@keyframes sheen{from{background-position:100% 0}to{background-position:0 0}}
+#l>div{border-block:1px solid #7a552c;padding:.2em 0}
+#r>div{border-left:6px dotted #3b210f55;padding-left:4vw}
+@media(prefers-reduced-motion:reduce){.half::after{animation:none}}
+.half small{font:500 .7rem Jost,sans-serif;letter-spacing:4px;margin-top:10px;display:block}
+#l{width:68%;clip-path:polygon(0 0,100% 0,96% 8%,100% 17%,97% 29%,99% 41%,95% 52%,100% 63%,96% 76%,99% 88%,97% 100%,0 100%)}
+#r{width:35%;margin-left:-3%;clip-path:polygon(16% 0,100% 0,100% 100%,9% 100%,11% 88%,0 76%,14% 63%,0 52%,9% 41%,3% 29%,14% 17%,0 8%)}
+.bar{height:18vh;width:70%;margin:12px auto 0;background:repeating-linear-gradient(90deg,#3b210f 0 2px,transparent 2px 5px,#3b210f 5px 9px,transparent 9px 11px)}
+#hint{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 40px);left:50%;translate:-50%;white-space:nowrap;color:#3b210f}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A realistic cinema hall with 3D red velvet seats, a glowing screen with projector beam, wall sconces, ceiling downlights, and warm aisle lights"></canvas>
+<div class="ui" id="ui" inert>
+<nav><b>ADMIT ONE</b><button id="again">REPLAY</button></nav>
+<div><h1 id="title">Your hall is ready</h1><button id="go">BOOK YOUR SEAT</button><p id="msg" aria-live="polite"></p></div>
+</div>
+<div class="layer ticket" id="t">
+<div class="half" id="l"><div>ADMIT ONE<small>THE MIDNIGHT PREMIERE</small></div></div>
+<div class="half" id="r"><div>A·12<div class="bar"></div></div></div>
+<button id="hint">SCROLL TO TEAR ↓</button>
+</div>
+<script>
+const $=id=>document.getElementById(id),c=$("c"),x=c.getContext("2d"),calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+let W,H,p=0,px=0,py=0,tx=0,ty=0;
+addEventListener("pointermove",e=>{tx=e.clientX/innerWidth-.5;ty=e.clientY/innerHeight-.5});
+function size(){const d=Math.min(devicePixelRatio,2);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
+addEventListener("resize",size);size();
+const ease=(a,b)=>{const v=Math.min(1,Math.max(0,(p-a)/(b-a)));return v*v*(3-2*v)};
+function grad(x0,y0,x1,y1,...s){const g=x.createLinearGradient(x0,y0,x1,y1);s.forEach((v,i)=>g.addColorStop(i/(s.length-1),v));return g}
+
+// Persistent dust motes for the projector beam
+const dustMotes=Array.from({length:50},()=>({
+  x:Math.random(),
+  y:Math.random(),
+  size:0.7+Math.random()*1.6,
+  speed:0.006+Math.random()*0.014,
+  phase:Math.random()*Math.PI*2
+}));
+
+// 3D chair renderer — back face, top face, side face, armrests, shadow, rim lighting
+function drawChair(cx,cy,w,h,scrK,k){
+  const halfW=w*0.5;
+  const topD=h*0.13;
+  const sideD=w*0.13;
+  const centerX=W*0.5;
+  const sideDir=cx<centerX?1:-1;
+  const farFromCenter=Math.abs(cx-centerX)>w*0.4;
+
+  // 1. Cast shadow (soft ellipse below)
+  const shadow=x.createRadialGradient(cx,cy+h+w*0.2,0,cx,cy+h+w*0.2,w*1.7);
+  shadow.addColorStop(0,"rgba(0,0,0,0.75)");
+  shadow.addColorStop(0.5,"rgba(0,0,0,0.35)");
+  shadow.addColorStop(1,"rgba(0,0,0,0)");
+  x.fillStyle=shadow;
+  x.beginPath();
+  x.ellipse(cx,cy+h+w*0.2,w*1.7,w*0.55,0,0,Math.PI*2);
+  x.fill();
+
+  // 2. Side face (visible on side away from viewer's centerline)
+  if(farFromCenter){
+    const sideX1=cx+sideDir*halfW;
+    const sideX2=sideX1+sideDir*sideD;
+    const sg=x.createLinearGradient(sideX1,0,sideX2,0);
+    sg.addColorStop(0,`rgb(${70*k|0},${10*k|0},${22*k|0})`);
+    sg.addColorStop(1,`rgb(${30*k|0},${4*k|0},${10*k|0})`);
+    x.fillStyle=sg;
+    x.beginPath();
+    x.moveTo(sideX1,cy);
+    x.lineTo(sideX2,cy-topD);
+    x.lineTo(sideX2,cy+h-topD);
+    x.lineTo(sideX1,cy+h);
+    x.closePath();
+    x.fill();
+  }
+
+  // 3. Top face (thin parallelogram — catches screen light)
+  const tg=x.createLinearGradient(cx,cy-topD,cx,cy);
+  tg.addColorStop(0,`rgb(${160*k|0},${28*k|0},${48*k|0})`);
+  tg.addColorStop(1,`rgb(${105*k|0},${16*k|0},${32*k|0})`);
+  x.fillStyle=tg;
+  x.beginPath();
+  x.moveTo(cx-halfW,cy);
+  x.lineTo(cx+halfW,cy);
+  x.lineTo(cx+halfW-sideDir*sideD,cy-topD);
+  x.lineTo(cx-halfW-sideDir*sideD,cy-topD);
+  x.closePath();
+  x.fill();
+
+  // 4. Back face (main dark rectangle)
+  const bg=x.createLinearGradient(cx,cy,cx,cy+h);
+  bg.addColorStop(0,`rgb(${105*k|0},${14*k|0},${28*k|0})`);
+  bg.addColorStop(0.28,`rgb(${75*k|0},${9*k|0},${20*k|0})`);
+  bg.addColorStop(0.65,`rgb(${40*k|0},${5*k|0},${12*k|0})`);
+  bg.addColorStop(1,`rgb(${12*k|0},${2*k|0},${4*k|0})`);
+  x.fillStyle=bg;
+  x.beginPath();
+  x.roundRect(cx-halfW,cy,w,h,[w*0.28,w*0.28,4,4]);
+  x.fill();
+
+  // 5. Headrest cushion (raised pad in upper portion)
+  const hrH=h*0.28;
+  const hrY=cy+h*0.08;
+  const hg=x.createLinearGradient(cx,hrY,cx,hrY+hrH);
+  hg.addColorStop(0,`rgb(${135*k|0},${20*k|0},${38*k|0})`);
+  hg.addColorStop(1,`rgb(${70*k|0},${8*k|0},${18*k|0})`);
+  x.fillStyle=hg;
+  x.beginPath();
+  x.roundRect(cx-halfW*0.82,hrY,w*0.82,hrH,w*0.14);
+  x.fill();
+
+  // 6. Armrests (dark vertical boxes on both sides)
+  const armW=w*0.11;
+  const armH=h*0.45;
+  const armY=cy+h*0.55;
+  const laG=x.createLinearGradient(cx-halfW-armW,0,cx-halfW,0);
+  laG.addColorStop(0,`rgb(${22*k|0},${14*k|0},${9*k|0})`);
+  laG.addColorStop(1,`rgb(${55*k|0},${34*k|0},${22*k|0})`);
+  x.fillStyle=laG;
+  x.fillRect(cx-halfW-armW,armY,armW,armH);
+  const raG=x.createLinearGradient(cx+halfW,0,cx+halfW+armW,0);
+  raG.addColorStop(0,`rgb(${55*k|0},${34*k|0},${22*k|0})`);
+  raG.addColorStop(1,`rgb(${22*k|0},${14*k|0},${9*k|0})`);
+  x.fillStyle=raG;
+  x.fillRect(cx+halfW,armY,armW,armH);
+
+  // 7. Screen rim light — cool white on top edge and inward-facing side
+  if(scrK>0.03){
+    const rt=x.createLinearGradient(cx,cy-topD-h*0.2,cx,cy+h*0.08);
+    rt.addColorStop(0,"rgba(220,235,255,0)");
+    rt.addColorStop(0.35,`rgba(220,235,255,${scrK*0.85})`);
+    rt.addColorStop(0.7,`rgba(200,220,255,${scrK*0.55})`);
+    rt.addColorStop(1,"rgba(200,220,255,0)");
+    x.fillStyle=rt;
+    x.beginPath();
+    x.roundRect(cx-halfW,cy-topD-h*0.2,w,h*0.28,[w*0.28,w*0.28,4,4]);
+    x.fill();
+
+    if(sideDir>0){
+      const rl=x.createLinearGradient(cx-halfW-w*0.12,0,cx-halfW,0);
+      rl.addColorStop(0,"rgba(220,235,255,0)");
+      rl.addColorStop(1,`rgba(220,235,255,${scrK*0.45})`);
+      x.fillStyle=rl;
+      x.fillRect(cx-halfW-w*0.12,cy+h*0.1,w*0.12,h*0.7);
+    }else{
+      const rr=x.createLinearGradient(cx+halfW,0,cx+halfW+w*0.12,0);
+      rr.addColorStop(0,`rgba(220,235,255,${scrK*0.45})`);
+      rr.addColorStop(1,"rgba(220,235,255,0)");
+      x.fillStyle=rr;
+      x.fillRect(cx+halfW,cy+h*0.1,w*0.12,h*0.7);
+    }
+  }
+
+  // 8. Ambient occlusion at bottom
+  const ao=x.createLinearGradient(cx,cy+h*0.75,cx,cy+h);
+  ao.addColorStop(0,"rgba(0,0,0,0)");
+  ao.addColorStop(1,"rgba(0,0,0,0.6)");
+  x.fillStyle=ao;
+  x.beginPath();
+  x.roundRect(cx-halfW,cy+h*0.75,w,h*0.25,[0,0,4,4]);
+  x.fill();
+}
+
+function frame(ms){
+  const goal=Math.min(1,scrollY/(innerHeight*3.4));
+  p+=(goal-p)*(calm?1:.09);
+  if(!calm){px+=(tx-px)*.05;py+=(ty-py)*.05}
+
+  $("t").style.transform=`rotateX(${-py*5}deg) rotateY(${px*7}deg) scale(1.03)`;
+  const rise=ease(.86,.96);
+  $("title").style.cssText=`opacity:${rise};translate:0 ${(1-rise)*40}px;letter-spacing:${(1-rise)*.2}em`;
+  $("go").style.cssText=`opacity:${ease(.9,.98)};translate:0 ${(1-ease(.9,.98))*24}px`;
+
+  const s=calm?0:ms/1000;
+  const bend=ease(0,.25);
+  const tear=ease(.16,.5);
+  const lamp=ease(.84,.93);
+  const screenOn=ease(.28,.48);
+
+  $("l").style.transform=`translate(${-tear*75}vw,${tear*tear*60}vh) rotateX(${bend*14*(1-tear)}deg) rotateY(${bend*18+tear*40}deg) rotate(${-tear*28}deg)`;
+  $("r").style.transform=`translate(${tear*60}vw,${tear*tear*80}vh) rotateX(${tear*55}deg) rotateY(${-bend*24}deg) rotate(${tear*48}deg)`;
+  $("t").style.visibility=tear>.99?"hidden":"visible";
+  $("t").style.opacity=1-ease(.42,.5);
+  $("hint").style.opacity=1-bend;
+  $("ui").style.opacity=lamp;
+  $("ui").inert=lamp<.9;
+
+  // ===== CANVAS BACKGROUND =====
+  x.fillStyle="#020101";x.fillRect(0,0,W,H);
+
+  // ===== GEOMETRY =====
+  const sw=Math.min(W*.56,H*.7);
+  const sh=sw*.46;
+  const l=(W-sw)/2;
+  const t=H*.22;
+  const L=l-sw*.07, R=l+sw*1.07, T=t-sh*.16, B=t+sh*1.16;
+
+  // Screen brightness (independent of room)
+  const scrK=0.15+0.85*screenOn;
+  const scrCol=(r,g,b)=>`rgb(${r*scrK|0},${g*scrK|0},${b*scrK|0})`;
+
+  // Aisle lights + reveal progress
+  const lights=[];
+  for(let row=0;row<8;row++){
+    const d=(row/7)**1.5;
+    const yy=B+(H-B)*d*.9+8;
+    const w1=(14+d*Math.max(64,W*.065))*1.05;
+    const gap=sw*.05+d*W*.07+6;
+    const half=Math.min(W/2-8,(R-L)/2+d*(W/2));
+    [-1,1].forEach(q=>{
+      [gap-4,gap+(half-gap)*.62].forEach(o=>{
+        lights.push([W/2+q*o,yy+w1*.9,1.8+d*3]);
+      });
+    });
+  }
+  const lit=lights.map((_,i)=>ease(.5+i*.0055,.56+i*.0055));
+  const room=lit.reduce((a,b)=>a+b,0)/lights.length;
+
+  // Combined room brightness
+  const k=.04+.48*screenOn+.48*room;
+  const col=(r,g,b)=>`rgb(${r*k|0},${g*k|0},${b*k|0})`;
+  const roomLight=ease(.5,.72);
+
+  const poly=(fill,...pts)=>{
+    x.fillStyle=fill;
+    x.beginPath();
+    pts.forEach(q=>x.lineTo(q[0],q[1]));
+    x.fill();
+  };
+
+  // ===== CEILING =====
+  poly(grad(0,0,0,T,col(14,10,12),col(44,30,32)),[0,0],[W,0],[R,T],[L,T]);
+  x.save();
+  x.beginPath();
+  x.moveTo(0,0);x.lineTo(W,0);x.lineTo(R,T);x.lineTo(L,T);x.closePath();
+  x.clip();
+  // Ceiling acoustic tile grid
+  x.strokeStyle=`rgba(255,220,180,${.02+.06*k})`;
+  x.lineWidth=1;
+  for(let i=1;i<18;i++){
+    const fp=i/18,topX=W*fp;
+    const t2=T/(t+sh*.5);
+    const endX=topX+(W/2-topX)*t2;
+    x.beginPath();x.moveTo(topX,0);x.lineTo(endX,T);x.stroke();
+  }
+  for(let i=1;i<6;i++){
+    const fp=i/6,yy=T*fp;
+    const xl=L*fp,xr=W+(R-W)*fp;
+    x.beginPath();x.moveTo(xl,yy);x.lineTo(xr,yy);x.stroke();
+  }
+  x.restore();
+
+  // Ceiling downlights (recessed fixtures + beam)
+  [[.2,.3],[.4,.55],[.6,.55],[.8,.3],[.15,.65],[.35,.82],[.65,.82],[.85,.65]].forEach(([fpx,fpy])=>{
+    const yy=T*fpy;
+    const xl=L*fpy,xr=W+(R-W)*fpy;
+    const xx=xl+(xr-xl)*fpx;
+    const sz=18-fpy*11;
+    // Housing
+    x.fillStyle="rgba(4,2,2,0.95)";
+    x.beginPath();x.ellipse(xx,yy,sz,sz*.32,0,0,Math.PI*2);x.fill();
+    x.fillStyle="rgba(0,0,0,1)";
+    x.beginPath();x.ellipse(xx,yy+1,sz*.78,sz*.24,0,0,Math.PI*2);x.fill();
+    if(roomLight>.01){
+      // Glow
+      x.save();x.globalCompositeOperation="lighter";
+      const gg=x.createRadialGradient(xx,yy,0,xx,yy,sz*5);
+      gg.addColorStop(0,`rgba(255,220,160,${roomLight*.6})`);
+      gg.addColorStop(.4,`rgba(255,200,120,${roomLight*.22})`);
+      gg.addColorStop(1,"rgba(255,180,100,0)");
+      x.fillStyle=gg;
+      x.beginPath();x.ellipse(xx,yy,sz*5,sz*1.5,0,0,Math.PI*2);x.fill();
+      // Bulb
+      x.shadowColor="#ffd89a";x.shadowBlur=10;
+      x.fillStyle=`rgba(255,240,200,${roomLight*.95})`;
+      x.beginPath();x.ellipse(xx,yy,sz*.32,sz*.14,0,0,Math.PI*2);x.fill();
+      x.restore();
+    }
+  });
+
+  // ===== SIDE WALLS =====
+  poly(grad(0,0,L,0,col(110,25,34),col(48,10,16)),[0,0],[L,T],[L,B],[0,H]);
+  poly(grad(W,0,R,0,col(110,25,34),col(48,10,16)),[W,0],[R,T],[R,B],[W,H]);
+  for(const side of [-1,1]){
+    const wallEdge=side<0?0:W;
+    const farEdge=side<0?L:R;
+    // Panel seams
+    x.strokeStyle="rgba(0,0,0,0.35)";x.lineWidth=1;
+    for(let i=1;i<7;i++){
+      const fp=i/7;
+      const xx=wallEdge+(farEdge-wallEdge)*fp;
+      const yTop=T*fp,yBot=H+(B-H)*fp;
+      x.beginPath();x.moveTo(xx,yTop);x.lineTo(xx,yBot);x.stroke();
+    }
+    // Wall sconces
+    for(let i=0;i<5;i++){
+      const fp=0.1+i*0.2;
+      const xx=wallEdge+(farEdge-wallEdge)*fp;
+      const yTop=T*fp,yBot=H+(B-H)*fp;
+      const yy=yTop+(yBot-yTop)*0.32;
+      const sz=16-fp*8;
+      // Sconce body
+      x.fillStyle="rgba(22,14,10,0.95)";
+      x.beginPath();x.ellipse(xx,yy,sz*.5,sz*1.5,0,0,Math.PI*2);x.fill();
+      x.fillStyle="rgba(60,38,24,0.9)";
+      x.beginPath();x.ellipse(xx,yy,sz*.4,sz*1.3,0,0,Math.PI*2);x.fill();
+      if(roomLight>.01){
+        // Sconce glow + beam
+        x.save();x.globalCompositeOperation="lighter";
+        const gg=x.createRadialGradient(xx,yy,0,xx,yy,sz*8);
+        gg.addColorStop(0,`rgba(255,200,120,${roomLight*.85})`);
+        gg.addColorStop(.3,`rgba(255,180,90,${roomLight*.4})`);
+        gg.addColorStop(1,"rgba(255,150,60,0)");
+        x.fillStyle=gg;
+        x.beginPath();x.ellipse(xx,yy,sz*8,sz*4,0,0,Math.PI*2);x.fill();
+        // Bulb
+        x.shadowColor="#ffd89a";x.shadowBlur=8;
+        x.fillStyle=`rgba(255,240,200,${roomLight})`;
+        x.beginPath();x.ellipse(xx,yy,sz*.28,sz*.42,0,0,Math.PI*2);x.fill();
+        x.restore();
+      }
+    }
+    // Crown molding
+    x.strokeStyle=`rgba(200,165,55,${.3+.4*k})`;x.lineWidth=2;
+    x.beginPath();x.moveTo(wallEdge,2);x.lineTo(farEdge,T+2);x.stroke();
+    // Chair rail
+    x.strokeStyle=`rgba(200,165,55,${.18+.22*k})`;x.lineWidth=2;
+    x.beginPath();x.moveTo(wallEdge,H*.4);x.lineTo(farEdge,T+(B-T)*.4);x.stroke();
+  }
+
+  // ===== PROSCENIUM =====
+  poly(col(40,12,18),[L,T],[R,T],[R,B],[L,B]);
+  // Curtains with folds
+  for(const side of [-1,1]){
+    const cw=sw*0.2;
+    const cStart=side<0?L:R-cw;
+    const cEnd=side<0?L+cw:R;
+    // Base curtain
+    const cGrad=x.createLinearGradient(cStart,T,cEnd,T);
+    cGrad.addColorStop(0,col(45,8,16));
+    cGrad.addColorStop(0.5,col(72,14,24));
+    cGrad.addColorStop(1,col(45,8,16));
+    x.fillStyle=cGrad;
+    x.fillRect(cStart,T,cw,B-T);
+    // Folds (alternating light/dark with gradient)
+    const folds=6;
+    for(let i=0;i<folds;i++){
+      const fx=cStart+(i/folds)*cw;
+      const fw=cw/folds;
+      const fg=x.createLinearGradient(fx,0,fx+fw,0);
+      if(i%2===0){
+        fg.addColorStop(0,`rgba(160,45,70,0.45)`);
+        fg.addColorStop(0.5,`rgba(100,25,45,0.3)`);
+        fg.addColorStop(1,`rgba(50,10,20,0)`);
+      }else{
+        fg.addColorStop(0,`rgba(20,4,10,0.35)`);
+        fg.addColorStop(0.5,`rgba(60,12,24,0.25)`);
+        fg.addColorStop(1,`rgba(110,25,40,0.15)`);
+      }
+      x.fillStyle=fg;
+      x.fillRect(fx,T,fw,B-T);
+    }
+    // Vertical sheen
+    const shn=x.createLinearGradient(0,T,0,B);
+    shn.addColorStop(0,`rgba(255,200,150,${.15*(0.5+0.5*k)})`);
+    shn.addColorStop(0.5,"rgba(255,200,150,0)");
+    shn.addColorStop(1,"rgba(255,200,150,0.05)");
+    x.fillStyle=shn;
+    x.fillRect(cStart,T,cw,B-T);
+    // Gold trim on inner edge
+    const trimX=side<0?cEnd-4:cStart;
+    const trimG=x.createLinearGradient(trimX,0,trimX+4,0);
+    trimG.addColorStop(0,`rgba(200,165,55,${.7+.3*k})`);
+    trimG.addColorStop(0.5,`rgba(255,220,120,${.85+.15*k})`);
+    trimG.addColorStop(1,`rgba(160,130,40,${.7+.3*k})`);
+    x.fillStyle=trimG;
+    x.fillRect(trimX,T,4,B-T);
+  }
+  // Stage top gold trim
+  x.fillStyle=grad(0,B,0,B+4,col(180,140,50),col(120,90,30));
+  x.fillRect(L,B-1,R-L,3);
+
+  // ===== SCREEN =====
+  // Outer frame
+  x.fillStyle=col(15,10,8);
+  x.fillRect(l-10,t-10,sw+20,sh+20);
+  // Screen base
+  const scrBase=x.createLinearGradient(0,t,0,t+sh);
+  scrBase.addColorStop(0,scrCol(200,205,220));
+  scrBase.addColorStop(0.4,scrCol(245,248,255));
+  scrBase.addColorStop(0.6,scrCol(240,245,252));
+  scrBase.addColorStop(1,scrCol(185,192,210));
+  x.fillStyle=scrBase;
+  x.fillRect(l,t,sw,sh);
+  // Projector hotspot (center brighter)
+  const hotG=x.createRadialGradient(l+sw/2,t+sh/2,0,l+sw/2,t+sh/2,sw*0.6);
+  hotG.addColorStop(0,`rgba(255,255,255,${0.22*scrK})`);
+  hotG.addColorStop(0.4,`rgba(245,250,255,${0.1*scrK})`);
+  hotG.addColorStop(1,"rgba(200,220,255,0)");
+  x.fillStyle=hotG;
+  x.fillRect(l,t,sw,sh);
+  // Edge vignette
+  const vigG=x.createRadialGradient(l+sw/2,t+sh/2,sw*0.35,l+sw/2,t+sh/2,sw*0.78);
+  vigG.addColorStop(0,"rgba(0,0,0,0)");
+  vigG.addColorStop(0.7,"rgba(0,0,0,0.04)");
+  vigG.addColorStop(1,`rgba(0,0,0,${0.35*scrK})`);
+  x.fillStyle=vigG;
+  x.fillRect(l,t,sw,sh);
+  // Film grain (only when screen on and not reduced-motion)
+  if(!calm&&scrK>.35){
+    x.save();
+    x.beginPath();x.rect(l,t,sw,sh);x.clip();
+    for(let i=0;i<140;i++){
+      const gx=l+Math.random()*sw;
+      const gy=t+Math.random()*sh;
+      const gv=Math.random()>0.5?255:0;
+      x.fillStyle=`rgba(${gv},${gv},${gv},${Math.random()*0.1*scrK})`;
+      x.fillRect(gx,gy,1.5,1.5);
+    }
+    x.restore();
+  }
+  // Subtle horizontal scan lines
+  if(!calm&&scrK>.35){
+    x.save();
+    x.beginPath();x.rect(l,t,sw,sh);x.clip();
+    x.globalAlpha=0.05*scrK;
+    x.fillStyle="#000";
+    for(let y=t;y<t+sh;y+=3) x.fillRect(l,y,sw,1);
+    x.restore();
+  }
+  // Gold bezel
+  x.strokeStyle=`rgba(200,165,55,${.55+.4*scrK})`;x.lineWidth=3;
+  x.strokeRect(l-5,t-5,sw+10,sh+10);
+  x.strokeStyle=`rgba(255,220,120,${.25+.3*scrK})`;x.lineWidth=1;
+  x.strokeRect(l-6,t-6,sw+12,sh+12);
+
+  // ===== FLOOR =====
+  poly(grad(0,B,0,H,col(44,14,20),col(72,20,28)),[L,B],[R,B],[W,H],[0,H]);
+  // Carpet texture (deterministic dots in perspective)
+  x.save();
+  x.beginPath();x.moveTo(L,B);x.lineTo(R,B);x.lineTo(W,H);x.lineTo(0,H);x.closePath();x.clip();
+  x.fillStyle=`rgba(0,0,0,${.05+.05*k})`;
+  for(let i=0;i<70;i++){
+    for(let j=0;j<4;j++){
+      const py_frac=(i+j*.25)/70;
+      const py=B+py_frac*(H-B);
+      const xl=L*(1-py_frac);
+      const xr=R*(1-py_frac)+W*py_frac;
+      const xx=xl+(j+.5)/4*(xr-xl);
+      x.fillRect(xx,py,2,2);
+    }
+  }
+  x.restore();
+  // Aisle carpet
+  poly(grad(0,B,0,H,col(118,18,34),col(140,22,40)),
+    [W/2-sw*.04,B],[W/2+sw*.04,B],[W/2+W*.07,H],[W/2-W*.07,H]);
+  // Aisle gold trim
+  x.strokeStyle=`rgba(200,165,55,${.35+.3*k})`;x.lineWidth=2;
+  x.beginPath();x.moveTo(W/2-sw*.04,B);x.lineTo(W/2-W*.07,H);x.stroke();
+  x.beginPath();x.moveTo(W/2+sw*.04,B);x.lineTo(W/2+W*.07,H);x.stroke();
+  // Step edges (row-by-row dark lines with subtle top highlight)
+  for(let row=0;row<7;row++){
+    const d1=(row/7)**1.5;
+    const y1=B+(H-B)*d1*.9+8;
+    const xl=L*(1-d1);
+    const xr=R*(1-d1)+W*d1;
+    x.strokeStyle=`rgba(0,0,0,${.18+.18*d1})`;x.lineWidth=1+d1*2;
+    x.beginPath();x.moveTo(xl,y1);x.lineTo(xr,y1);x.stroke();
+    x.strokeStyle=`rgba(255,220,180,${.04+.06*k})`;x.lineWidth=1;
+    x.beginPath();x.moveTo(xl,y1-2);x.lineTo(xr,y1-2);x.stroke();
+  }
+  // Screen reflection on aisle (cool blue glow)
+  x.save();
+  x.beginPath();
+  x.moveTo(W/2-sw*.04,B);x.lineTo(W/2+sw*.04,B);
+  x.lineTo(W/2+W*.07,H);x.lineTo(W/2-W*.07,H);x.closePath();x.clip();
+  const refl=x.createLinearGradient(0,B,0,H);
+  refl.addColorStop(0,`rgba(180,200,240,${0.2*scrK})`);
+  refl.addColorStop(0.4,`rgba(150,180,220,${0.1*scrK})`);
+  refl.addColorStop(1,"rgba(120,160,200,0)");
+  x.fillStyle=refl;
+  x.fillRect(0,B,W,H-B);
+  x.restore();
+
+  // ===== SCREEN LIGHT CAST (additive halo on room surfaces) =====
+  x.save();
+  x.globalCompositeOperation="lighter";
+  const halo=x.createRadialGradient(l+sw/2,t+sh/2,0,l+sw/2,t+sh/2,sw*1.0);
+  halo.addColorStop(0,`rgba(180,200,255,${.26*scrK})`);
+  halo.addColorStop(.4,`rgba(150,180,240,${.09*scrK})`);
+  halo.addColorStop(1,"rgba(120,160,220,0)");
+  x.fillStyle=halo;x.fillRect(0,0,W,H);
+  const floorLight=x.createRadialGradient(l+sw/2,B,0,l+sw/2,B,sw*1.2);
+  floorLight.addColorStop(0,`rgba(200,210,240,${.18*scrK})`);
+  floorLight.addColorStop(1,"rgba(180,200,240,0)");
+  x.fillStyle=floorLight;x.fillRect(0,B-40,W,H-B+40);
+  x.restore();
+
+  // ===== AISLE LIGHTS (reveal — warm floor glow + bulb) =====
+  x.save();
+  x.globalCompositeOperation="lighter";
+  lights.forEach(([lx,ly,r],i)=>{
+    if(lit[i]<.01)return;
+    const inten=lit[i];
+    const gg=x.createRadialGradient(lx,ly,0,lx,ly,r*16);
+    gg.addColorStop(0,`rgba(255,196,110,${.45*inten})`);
+    gg.addColorStop(.5,`rgba(255,170,80,${.15*inten})`);
+    gg.addColorStop(1,"rgba(255,150,60,0)");
+    x.fillStyle=gg;x.fillRect(lx-r*16,ly-r*16,r*32,r*32);
+    // Floor pool (elongated downward)
+    const pool=x.createRadialGradient(lx,ly+r*3,0,lx,ly+r*3,r*9);
+    pool.addColorStop(0,`rgba(255,180,90,${.3*inten})`);
+    pool.addColorStop(1,"rgba(255,150,60,0)");
+    x.fillStyle=pool;
+    x.beginPath();x.ellipse(lx,ly+r*3,r*9,r*4,0,0,Math.PI*2);x.fill();
+    // Bulb
+    x.shadowColor="#ffd89a";x.shadowBlur=10;
+    x.fillStyle=`rgba(255,245,210,${inten})`;
+    x.beginPath();x.arc(lx,ly,r*.75,0,Math.PI*2);x.fill();
+  });
+  x.restore();
+
+  // ===== CHAIRS (3D, per-row reveal, back-to-front) =====
+  for(let row=7;row>=0;row--){
+    const rowLightStart=.5+row*.022;
+    const rowAlpha=ease(rowLightStart+.015,rowLightStart+.075);
+    if(rowAlpha<.01)continue;
+    x.globalAlpha=rowAlpha;
+
+    const d=(row/7)**1.5;
+    const yy=B+(H-B)*d*.9+8;
+    const w1=14+d*Math.max(64,W*.065);
+    const h1=w1*1.05;
+    const gap=sw*.05+d*W*.07+6;
+    const half=(R-L)/2+d*(W/2);
+
+    [-1,1].forEach(q=>{
+      for(let o=gap;o<half;o+=w1*1.08){
+        const cx=W/2+q*(o+w1/2);
+        drawChair(cx,yy,w1,h1,scrK,k);
+      }
+    });
+  }
+  x.globalAlpha=1;
+
+  // ===== PROJECTOR BEAM + DUST MOTES =====
+  if(screenOn>.1){
+    x.save();
+    x.globalCompositeOperation="lighter";
+    const beamTopX=l+sw/2;
+    const beamBaseY=H+80;
+    const beamBaseX=W/2;
+    const beamTopHalfW=sw*0.42;
+    const beamBaseHalfW=24;
+    // Beam cone
+    const beamGrad=x.createLinearGradient(beamBaseX,beamBaseY,beamTopX,t);
+    beamGrad.addColorStop(0,"rgba(190,210,255,0)");
+    beamGrad.addColorStop(0.4,`rgba(190,210,255,${0.03*scrK})`);
+    beamGrad.addColorStop(0.8,`rgba(210,225,255,${0.07*scrK})`);
+    beamGrad.addColorStop(1,`rgba(230,240,255,${0.1*scrK})`);
+    x.fillStyle=beamGrad;
+    x.beginPath();
+    x.moveTo(beamBaseX-beamBaseHalfW,beamBaseY);
+    x.lineTo(beamTopX-beamTopHalfW,t);
+    x.lineTo(beamTopX+beamTopHalfW,t);
+    x.lineTo(beamBaseX+beamBaseHalfW,beamBaseY);
+    x.closePath();x.fill();
+    // Dust motes drifting upward in beam
+    if(!calm){
+      dustMotes.forEach(m=>{
+        const yFrac=(m.y+s*m.speed)%1;
+        const my=beamBaseY*(1-yFrac)+t*yFrac;
+        const centerXAtY=beamBaseX*(1-yFrac)+beamTopX*yFrac;
+        const widthAtY=beamBaseHalfW*(1-yFrac)+beamTopHalfW*yFrac;
+        const mx=centerXAtY+(m.x-0.5)*widthAtY*2;
+        const alpha=0.25+0.35*yFrac;
+        x.fillStyle=`rgba(255,245,220,${alpha*scrK})`;
+        x.beginPath();x.arc(mx,my,m.size,0,Math.PI*2);x.fill();
+      });
+    }
+    x.restore();
+  }
+
+  // ===== PAPER-TO-LIGHTS (ticket scraps morphing into aisle lights) =====
+  lights.forEach(([lx,ly,r],i)=>{
+    const m=ease(.3+i*.0055,.56+i*.0055);
+    const fl=ease(.17,.4);
+    if(!fl)return;
+    const a=i*2.4;
+    const ax=W*.68+Math.cos(a)*fl*(40+(i*47%100)/100*W*.35);
+    const ay=(i*83%100)/100*H*.7+fl*fl*H*.3;
+    const qx=ax+(lx-ax)*m;
+    const qy=ay+(ly-ay)*m;
+    if(m<.98){
+      x.save();x.translate(qx,qy);
+      x.rotate(a+fl*9+s);
+      x.scale(1,Math.cos(s*3+i));
+      x.fillStyle=m<.5?"#e9d29d":"#ffe6a8";
+      x.shadowColor="#ffc56b";x.shadowBlur=20*m;
+      const z=8*(1-m)+r;
+      x.fillRect(-z/2,-z/3,z,z*.66);
+      x.restore();
+    }else{
+      x.fillStyle="#fff3cf";
+      x.shadowColor="#ffc56b";x.shadowBlur=16;
+      x.beginPath();x.arc(lx,ly,r,0,7);x.fill();
+      x.shadowBlur=0;
+    }
+  });
+
+  // Falling paper scraps
+  const fade=ease(.17,.55);
+  if(fade>0&&fade<1){
+    for(let i=0;i<60;i++){
+      x.fillStyle=`rgba(236,214,160,${1-fade})`;
+      x.fillRect(
+        W*.68+Math.sin(i*7)*fade*W*.3,
+        (i*83%100)/100*H*.8+fade*fade*H*.6,
+        3+i%6,3+i%4
+      );
+    }
+  }
+
+  // ===== VIGNETTE =====
+  const vg=x.createRadialGradient(W/2,H/2,Math.min(W,H)*.48,W/2,H/2,Math.max(W,H)*.78);
+  vg.addColorStop(0,"rgba(0,0,0,0)");
+  vg.addColorStop(1,"rgba(0,0,0,.72)");
+  x.fillStyle=vg;
+  x.fillRect(0,0,W,H);
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+const go=y=>scrollTo({top:y,behavior:calm?"instant":"smooth"});
+$("hint").onclick=()=>go(innerHeight*3.5);
+$("again").onclick=()=>go(0);
+$("go").onclick=()=>$("msg").textContent="Your seat booking page will open from here.";
+</script>
+</body>
+</html>
